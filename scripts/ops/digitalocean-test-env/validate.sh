@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # CI-faithful validation of the Apollo disposable TEST ENVIRONMENT (run as the unprivileged user "apollo", after provision.sh).
 #
-#   validate.sh <case> [label]       cases: unit | deploy-fake-docker | host-safety | runtime-safety | editor
+#   validate.sh <case> [label]       cases: unit | deploy-fake-docker | host-safety | runtime-safety | editor | mvp-core-full
 #
+# KEEP_ORACLE_ENV=1 keeps the APOLLO_V2_PIXEL_ORACLE_* / FACE_V9 variables (only for cases that are not CI steps, e.g. mvp-core-full).
 # Every case runs the same command and the same variables as the matching step of .github/workflows/ci.yml:
 #   - /opt/apollo/env/test-env.sh WITHOUT the APOLLO_V2_PIXEL_ORACLE_* / APOLLO_V2_FACE_V9_* variables (the CI does not set them);
 #   - ffmpeg is the pinned ffmpeg-static, ffprobe is the distribution one (FFPROBE_PATH), exactly as the CI;
@@ -15,7 +16,7 @@ set -uo pipefail
 case_name="${1:?case}"; label="${2:-$(date -u +%H%M%S)}"
 out="/opt/apollo/logs/$case_name-$label"; mkdir -p "$out"
 . /opt/apollo/env/test-env.sh
-for v in $(compgen -e | grep -E '^APOLLO_V2_(PIXEL_ORACLE|FACE_V9)_'); do unset "$v"; done
+[ "${KEEP_ORACLE_ENV:-0}" = 1 ] || for v in $(compgen -e | grep -E "^APOLLO_V2_(PIXEL_ORACLE|FACE_V9)_"); do unset "$v"; done
 cd /opt/apollo/apollo-video
 
 pgdb() { docker exec -e PGPASSWORD=apollo-ci apollo-postgres psql -U apollo -d postgres -v ON_ERROR_STOP=1 -c "$1"; }
@@ -43,6 +44,10 @@ run_case() {
       V2_DATABASE_URL="$(url apollo_v2_e2e_capture apollo-video-e2e-editor-reliability-ci)" APOLLO_EDITOR_RELIABILITY_E2E=1 \
         APOLLO_EDITOR_RELIABILITY_EVIDENCE_DIR="$RUNNER_TEMP/editor-reliability" APOLLO_EDITOR_RELIABILITY_KEEP_EVIDENCE=1 \
         npm run test:e2e:editor-reliability ;;
+    mvp-core-full)
+      # Not a CI step (needs the owner master at .apollo/test-inputs/imersao-master.mp4 and an isolated *_e2e_* database).
+      mkdb apollo_v2_e2e_mvp apollo-video-e2e-mvp || return 1
+      V2_DATABASE_URL="$(url apollo_v2_e2e_mvp apollo-video-e2e-mvp)" APOLLO_MVP_CORE_FULL_E2E=1 npm run test:e2e:mvp-core-full ;;
     *) echo "unknown case: $case_name" >&2; return 2 ;;
   esac
 }
