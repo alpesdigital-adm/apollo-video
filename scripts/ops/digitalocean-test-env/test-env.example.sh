@@ -59,3 +59,14 @@ export APOLLO_V2_FACE_V9_FFPROBE_BIN=/usr/bin/ffprobe
 export APOLLO_V2_FACE_V9_FFPROBE_SHA256=<sha256 of the resolved ffprobe>
 export APOLLO_V2_FACE_V9_MODEL_LICENSE='/opt/apollo/models/LICENSE'
 export APOLLO_V2_FACE_V9_MODEL_LICENSE_SHA256=c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4
+
+# W70 server: briefing interpreter through the Codex CLI (a dedicated CODEX_HOME, root-only 0700, holding the sign-in and nothing else:
+# no AGENTS.md, hooks.json or hooks/; no /etc/codex). The native binary, never the node wrapper or a .cmd. No secret here: the Groq key is
+# injected per process at run time. Per run: APOLLO_RECOVERY_MASTER_LIVE, _MASTER_PATH, _EVIDENCE_ROOT, _COST_CAP_USD.
+export APOLLO_V2_BRIEF_INTERPRETER_PROVIDER=codex-cli
+export APOLLO_V2_CODEX_BIN='/usr/local/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex'
+export APOLLO_V2_CODEX_HOME='/opt/apollo/codex-home'
+export APOLLO_V2_BRIEF_INTERPRETER_MODEL=gpt-6-astra
+export APOLLO_V2_ARTIFACT_ROOT='/opt/apollo/artifacts'
+export GROQ_TRANSCRIBE_MODEL=whisper-large-v3-turbo
+export GROQ_TRANSCRIBE_COST_MINOR_UNITS_PER_HOUR=4

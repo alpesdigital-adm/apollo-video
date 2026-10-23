@@ -34,6 +34,10 @@ ORACLE_VENV="$APOLLO_ROOT/venv-oracle"
 ORACLE_PYDEPS="$APOLLO_ROOT/oracle-pydeps"
 OPS_VENV="$APOLLO_ROOT/venv-ops"
 BROWSERS_DIR="$APOLLO_ROOT/ms-playwright"
+# Codex (installed outside this script): the native binary, never the node wrapper or a .cmd; the dedicated home is created by hand with the sign-in.
+CODEX_BIN="${APOLLO_CODEX_BIN:-/usr/local/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex}"
+CODEX_HOME_DIR="${APOLLO_CODEX_HOME:-$APOLLO_ROOT/codex-home}"
+CODEX_MODEL="${APOLLO_CODEX_MODEL:-gpt-6-astra}"
 NODE_MAJOR=22
 
 # Pins (config/platform-versions.json and src/v2/domain/pixel-face-oracle.ts are the source of truth; verified again at the end).
@@ -253,8 +257,18 @@ export APOLLO_V2_FACE_V9_FFPROBE_BIN=/usr/bin/ffprobe
 export APOLLO_V2_FACE_V9_FFPROBE_SHA256=$ffprobe_sha
 export APOLLO_V2_FACE_V9_MODEL_LICENSE='$MODEL_DIR/LICENSE'
 export APOLLO_V2_FACE_V9_MODEL_LICENSE_SHA256=$SHA_LICENSE
+# W70 server: briefing interpreter through the Codex CLI (dedicated CODEX_HOME that holds the sign-in and nothing else), artifact root.
+# NO secret: the Groq key is injected per process at run time. Per run: APOLLO_RECOVERY_MASTER_LIVE/_MASTER_PATH/_EVIDENCE_ROOT/_COST_CAP_USD.
+export APOLLO_V2_BRIEF_INTERPRETER_PROVIDER=codex-cli
+export APOLLO_V2_CODEX_BIN='$CODEX_BIN'
+export APOLLO_V2_CODEX_HOME='$CODEX_HOME_DIR'
+export APOLLO_V2_BRIEF_INTERPRETER_MODEL=$CODEX_MODEL
+export APOLLO_V2_ARTIFACT_ROOT='$APOLLO_ROOT/artifacts'
+export GROQ_TRANSCRIBE_MODEL=whisper-large-v3-turbo
+export GROQ_TRANSCRIBE_COST_MINOR_UNITS_PER_HOUR=4
 EOF
   chmod 0644 "$ENV_DIR/test-env.sh"
+  mkdir -p "$APOLLO_ROOT/artifacts"; chown apollo:apollo "$APOLLO_ROOT/artifacts"
 }
 
 main() {

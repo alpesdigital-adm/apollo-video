@@ -16,7 +16,7 @@ set -uo pipefail
 case_name="${1:?case}"; label="${2:-$(date -u +%H%M%S)}"
 out="/opt/apollo/logs/$case_name-$label"; mkdir -p "$out"
 . /opt/apollo/env/test-env.sh
-[ "${KEEP_ORACLE_ENV:-0}" = 1 ] || for v in $(compgen -e | grep -E "^APOLLO_V2_(PIXEL_ORACLE|FACE_V9)_"); do unset "$v"; done
+[ "${KEEP_ORACLE_ENV:-0}" = 1 ] || for v in $(compgen -e | grep -E "^(APOLLO_V2_(PIXEL_ORACLE|FACE_V9|BRIEF_INTERPRETER|CODEX|ARTIFACT_ROOT)_?|GROQ_)"); do unset "$v"; done
 cd /opt/apollo/apollo-video
 
 pgdb() { docker exec -e PGPASSWORD=apollo-ci apollo-postgres psql -U apollo -d postgres -v ON_ERROR_STOP=1 -c "$1"; }
