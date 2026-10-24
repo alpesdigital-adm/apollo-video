@@ -41,6 +41,28 @@ Não contém: segredos de provedor, bancos de teste, logs ou evidências de exec
 do droplet de origem vão junto no snapshot (os droplets criados dele compartilham o fingerprint
 `SHA256:OCUi9NPdDc352D7v5sQYywYeVep0R++No/VKDJvkkDU`); a chave pública `apollo-do-test-env` também fica em `authorized_keys`.
 
+## Snapshot da W70, rodada 3 pronta (pausa de 24/10/2026)
+
+A cota semanal da conta de IA chegou a 18%; o proprietário mandou pausar em 20% e retomar perto de 31/10. O droplet `apollo-test-env-20261022b` (611644052) foi desligado, gravado e **destruído**. O snapshot anterior (250999376, ambiente validado) continua existindo.
+
+- Snapshot: `apollo-w70-r3-ready-20261024-4a0f01e` — id **251294397**, região `ric1`, 27,29 GB, `min_disk_size` 80 GB (só reinstancia em disco ≥ 80 GB).
+- Servidor em `/opt/apollo/apollo-video` na branch `w70r3`, commit `4a0f01e9b14b20069545ac895d5fc87807590626` (main com os PRs #103 a #107), com `npm ci`, remotion e `npm run build` feitos. Condutor em `/opt/apollo/w70-driver` (worktree) no commit `7791f438` de `origin/claude/w70-owner-journey`.
+- Bancos no container `apollo-postgres`: `apollo_w70r3` (vazio, migrado do zero, com o cliente `w70r3-conductor` de todos os scopes mais `speech-removals:confirm`), `apollo_w70r2` (histórico do ensaio) e `apollo_w70` (rodada 1). Evidências antigas em `/opt/apollo/w70-evidence*` e logs em `w70-logs*`.
+- **Login do Codex dentro do snapshot, por autorização do proprietário**: `/opt/apollo/codex-home/auth.json` (root, 0600; a pasta é 0700 e só tem esse arquivo). Tratar o snapshot como contendo credencial.
+- Segredos descartáveis do app no disco (0600): `/opt/apollo/w70-runtime.secrets` (assinatura de upload/download e chave de payload; mantê-los é o que deixa o histórico da rodada 2 legível) e `/opt/apollo/w70r3-api-token` (token do cliente da rodada 3). **Não há** chave Groq, token DigitalOcean nem outro segredo: varredura por padrão (`dop_v1_`, `gsk_`, `sk-`) e pela chave Groq literal (lida por stdin com `grep -F -f -`) deu 0 arquivos. Histórico do shell zerado.
+- Scripts: `/opt/apollo/w70r3start.sh` (servidor e workers; a chave Groq entra por **stdin** e vai só para o worker de ingestão), `/opt/apollo/w70r3driver.sh [--resume]` (condutor da rodada 3), `/opt/apollo/w70r3-env.sh` (ambiente: `test-env.sh` mais o banco `apollo_w70r3`), `/opt/apollo/w70stop.sh`. Entradas em `/opt/apollo/w70-inputs/` (`briefing.txt` com o texto original e o master real, sha256 `7ce34ba3acbb607eb1f47f419d73a8587a6f687bbfc0d9a1f115d7d9d771dccf`, 145445848 bytes).
+
+### Retomar a rodada 3
+
+1. Crie o droplet (§ "Instanciar a partir do snapshot"): `region: ric1`, `size: g5-4vcpu-16gb-80gb`, `image: 251294397`, sem `vpc_uuid` (cai na `default-ric1`; confira os membros), `monitoring: true`, `ssh_keys: [60288938]`, `tags: ["apollo-w70-env"]`. O firewall `860d2be6…` aplica pela tag; atualize o IP de origem se mudou. Confira por `GET` antes de usar o IP.
+2. Entre por SSH como root e confirme o login do Codex e a pasta limpa: `CODEX_HOME=/opt/apollo/codex-home codex login status` (deve dizer "Logged in using ChatGPT"); `ls -A /opt/apollo/codex-home`. Se o login expirou, refaça com `CODEX_HOME=/opt/apollo/codex-home codex login --device-auth`.
+3. Confira `docker ps` (postgres e minio `healthy`), o commit (`sudo -u apollo git -C /opt/apollo/apollo-video rev-parse HEAD`) e o condutor (`git -C /opt/apollo/w70-driver rev-parse --short HEAD`; atualize para o SHA vigente de `origin/claude/w70-owner-journey` se a branch andou).
+4. Suba servidor e workers com a chave Groq por stdin, sem gravá-la: `node -e` local que lê `C:/dev/.secrets/groq.json` (campo `api_key`) e imprime só a chave, no pipe de `ssh root@<ip> "bash /opt/apollo/w70r3start.sh"`. Confira `curl -s http://127.0.0.1:3000/v1/health`.
+5. Rode o condutor em `nohup`: `/opt/apollo/w70r3driver.sh` (ou `--resume`), com evidência em `/opt/apollo/w70-evidence-r3/` e decisões em `/opt/apollo/w70-decisions-r3/`. Ele para a cada decisão humana e espera o arquivo; siga o runbook `docs/runbooks/W70-OWNER-JOURNEY.md` da branch do condutor.
+6. Ao pausar de novo: pare servidor e workers (um `next-server` pode demorar a sair; mate por pid), zere o histórico do shell, refaça a varredura de segredos, desligue, grave um novo snapshot e destrua o droplet (só depois de ver o snapshot em `/v2/snapshots`).
+
+Custo de referência: o droplet `g5-4vcpu-16gb-80gb` custa US$ 0,18762/h enquanto existir, mesmo desligado; cada snapshot, cerca de US$ 0,06 por GB ao mês. Até 24/10 os droplets somaram cerca de US$ 9,8.
+
 ## Desempenho e validação (por que dedicada)
 
 O primeiro ambiente, `s-8vcpu-16gb-intel` em nyc3 (CPU compartilhada "DO-Premium-Intel" 2,0 GHz), **não** passou o CI: a jornada 7
