@@ -107,7 +107,7 @@ export function projectProxyRenderInputHash(input: {
   const source = input.source
   const base = {
     assEmissionPolicy: ASS_EMISSION_POLICY,
-    captionAnchorPolicy: FINAL_CAPTION_ANCHOR_POLICY,
+    reviewPolicySha256: PROXY_REVIEW_POLICY_SHA256,
     projectId: source.projectId,
     projectVersionId: source.projectVersionId,
     editPlanSnapshotId: source.editPlanSnapshotId,

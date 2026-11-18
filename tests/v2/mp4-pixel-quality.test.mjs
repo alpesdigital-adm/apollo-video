@@ -132,6 +132,23 @@ test('safe area: inclusive bounds from the OutputSpec, overshoot in pixels', () 
   assert.equal(safeAreaOvershootPixels({ x0: 40, y0: 0, x1: 400, y1: 20 }, CANVAS, SAFE).toFixed(1), '76.3')
 })
 
+test('caption ink discards detached compression specks while keeping accents and substantial ink on other rows', () => {
+  const width = 100, height = 100
+  const control = frame(width, height, 100)
+  const delivered = frame(width, height, 100)
+  paint(delivered, width, 10, 65, 60, 77, 230)
+  paint(delivered, width, 18, 57, 20, 60, 230)
+  paint(delivered, width, 20, 10, 22, 13, 230)
+  paint(delivered, width, 68, 30, 78, 37, 230)
+  const measure = (overlay) => packMask(measureInk(delivered, control, width, height, MP4_PIXEL_CRITIC_POLICY.ink, overlay).mask)
+  const covered = (mask, x0, y0, x1, y1) => countPackedMaskInRect(mask, width, { x0, y0, x1, y1 })
+  assert.equal(covered(measure('cta'), 20, 10, 22, 13), 6)
+  const captions = measure('caption')
+  assert.equal(covered(captions, 20, 10, 22, 13), 0)
+  assert.equal(covered(captions, 18, 57, 20, 60), 6)
+  assert.equal(covered(captions, 68, 30, 78, 37), 70)
+})
+
 test('verdicts: a clean frame passes; each defect has its own code; unknown is never pass', () => {
   const clean = evaluate(facts(10, { caption: ink(60, 800, 480, 840), inkDensity: 0.05 }))
   assert.deepEqual(Object.values(clean.checks).map((entry) => entry.verdict), ['pass', 'not-applicable', 'pass', 'pass', 'pass', 'pass'])

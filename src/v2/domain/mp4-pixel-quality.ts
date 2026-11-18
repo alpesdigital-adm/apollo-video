@@ -28,6 +28,8 @@ export const MP4_PIXEL_CRITIC_POLICY = Object.freeze({
     minChangedNeighboursOfFour: 2,
     /** Fewer surviving pixels than this in a frame means that overlay is absent from it. */
     minInkPixels: 40,
+    /** A small caption component needs support from a larger component on the same or an adjacent text row. */
+    isolatedCaptionComponents: 'connected-with-row-support/v1' as const,
   }),
   faceMarginPixels: 0,
   safeArea: Object.freeze({
