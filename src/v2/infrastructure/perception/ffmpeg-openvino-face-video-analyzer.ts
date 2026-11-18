@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { calculateCanonicalHash } from '../../domain/canonical-hash.ts'
 import { DomainError } from '../../domain/errors.ts'
 import { FACE0204_OUTPUT_BYTES, FACE0204_OUTPUT_POLICY_ID, FACE0204_OUTPUT_POLICY_SHA256 } from '../../domain/face-detector-output.ts'
-import { FACE_EVIDENCE_POLICY, FACE_V9_OWNER_ACCEPTANCE_SHA256 } from '../../domain/face-evidence-policy.ts'
+import { FACE_EVIDENCE_POLICY, FACE_V9_OWNER_ACCEPTANCE_SHA256, firstFaceSampleInWindow } from '../../domain/face-evidence-policy.ts'
 import type { FaceDetectorConfigV2, FaceProducerV2 } from '../../domain/face-producer-envelope-v2.ts'
 import { ACCEPTED_FACE_PRODUCERS } from '../../domain/face-producer-registry.ts'
 import type { FaceWindowAnalysis, FaceWindowAnalyzer } from '../../application/ports/face-window-worker.ts'
@@ -61,6 +61,15 @@ function rational(value: unknown, label: string): Rational {
 const sameRational = (a: Rational, b: Rational) => {
   const left = a.num * b.den, right = b.num * a.den
   return Number.isSafeInteger(left) && Number.isSafeInteger(right) && left === right
+}
+function matchesAverageClock(rate: Rational, average: Rational, timebase: Rational, frameCount: number): boolean {
+  if (sameRational(rate, average)) return true
+  if (!Number.isSafeInteger(frameCount) || frameCount < 1) return false
+  // A container can round the stream duration to the nearest tick. Bound the
+  // resulting average-rate discrepancy in the stream's own timebase.
+  const delta = BigInt(rate.den) * BigInt(average.num) - BigInt(average.den) * BigInt(rate.num)
+  const durationDelta = (delta < BigInt(0) ? -delta : delta) * BigInt(frameCount) * BigInt(timebase.den)
+  return durationDelta <= BigInt(rate.num) * BigInt(average.num) * BigInt(timebase.num)
 }
 function pngDimensions(bytes: Buffer): Readonly<{ width: number; height: number }> {
   if (bytes.length < 24 || !bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) || bytes.toString('ascii', 12, 16) !== 'IHDR') {
@@ -120,7 +129,7 @@ export class FfmpegOpenvinoFaceVideoAnalyzer implements FaceWindowAnalyzer {
         !Number.isSafeInteger(input.maxSamples) || input.maxSamples < 1 || input.maxSamples > MAX_SAMPLES) {
       throw new DomainError('INVALID_ARGUMENT', 'Face video analyzer input is invalid')
     }
-    const firstSample = Math.ceil(input.sourceInFrame / interval) * interval
+    const firstSample = firstFaceSampleInWindow(input.sourceInFrame, input.sourceOutFrame, interval)
     const count = firstSample < input.sourceOutFrame ? Math.floor((input.sourceOutFrame - 1 - firstSample) / interval) + 1 : 0
     if (count < 1 || count > input.maxSamples) throw new DomainError('INVALID_ARGUMENT', 'Face sampling must request between one and the maximum number of frames')
 
@@ -158,8 +167,9 @@ export class FfmpegOpenvinoFaceVideoAnalyzer implements FaceWindowAnalyzer {
       return data.side_data_type === 'Display Matrix' && (!Number.isFinite(Number(data.rotation)) || Number(data.rotation) !== 0)
     })) refuse('Face source display rotation is unsupported')
     const sourceFps = rational(stream!.r_frame_rate, 'Face source fps')
-    if (!sameRational(sourceFps, rational(stream!.avg_frame_rate, 'Face source average fps'))) refuse('Face source is not constant frame rate')
     const sourceTimebase = rational(stream!.time_base, 'Face source timebase')
+    const averageFps = rational(stream!.avg_frame_rate, 'Face source average fps')
+    if (!matchesAverageClock(sourceFps, averageFps, sourceTimebase, Number(stream!.nb_frames))) refuse('Face source is not constant frame rate')
     if (!sameRational(sourceFps, input.timelineFps)) refuse('Face source/timeline fps differ')
     const ticksNumerator = sourceFps.den * sourceTimebase.den, ticksDenominator = sourceFps.num * sourceTimebase.num
     const ticksPerFrame = ticksNumerator / ticksDenominator

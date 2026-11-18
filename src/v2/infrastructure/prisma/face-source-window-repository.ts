@@ -106,8 +106,12 @@ function probeClock(manifestJson: string | undefined): Readonly<{ fps: number; d
   try { manifest = JSON.parse(manifestJson) } catch { return null }
   const probe = (manifest as { probe?: Record<string, unknown> } | null)?.probe
   if (!probe || typeof probe !== 'object') return null
-  const fps = Number(probe.fps), duration = Number(probe.duration)
-  if (!Number.isSafeInteger(fps) || fps < 1 || fps > 240 || !Number.isFinite(duration) || duration <= 0) return null
+  const measuredFps = Number(probe.fps), duration = Number(probe.duration)
+  const fps = Math.round(measuredFps)
+  // The ingest probe can carry a rounded-duration average for an integer-rate source.
+  // The analyzer still checks the source stream's nominal rate and every sampled PTS.
+  if (!Number.isSafeInteger(fps) || fps < 1 || fps > 240 || Math.abs(measuredFps - fps) > 1e-6 ||
+      !Number.isFinite(duration) || duration <= 0) return null
   const durationFrames = Math.round(duration * fps)
   return durationFrames >= 1 ? Object.freeze({ fps, durationFrames }) : null
 }

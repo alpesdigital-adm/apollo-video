@@ -31,6 +31,8 @@ export type FaceClearanceOccupant = Readonly<{
 }>
 export type FaceCaptionClearance = Readonly<{
   schemaVersion: 'face-caption-clearance/v1'
+  /** The observed detector box, separately identified from the default expanded box. */
+  geometry?: 'observed-box'
   policySha256: string
   streamHash: string
   cue: Readonly<{ startFrame: number; endFrame: number }>
@@ -104,6 +106,7 @@ export function evaluateFaceCaptionClearance(input: Readonly<{
   stream: FaceEvidenceStream
   cue: Readonly<{ startFrame: number; endFrame: number }>
   area: readonly CaptionAreaRange[]
+  geometry?: 'observed-box'
 }>): FaceCaptionClearance {
   const { stream, cue, area } = input
   validateInput(stream, cue, area)
@@ -133,7 +136,8 @@ export function evaluateFaceCaptionClearance(input: Readonly<{
     for (const detection of sample.detections) {
       if (detection.confidence < policy.scoreMin) continue
       const dilated = dilateFaceBox(detection.boxXYXY, { width: sample.frameWidth, height: sample.frameHeight })
-      if (rects.some((range) => overlapsClosed(dilated, range.bounds))) {
+      const tested = input.geometry === 'observed-box' ? detection.boxXYXY : dilated
+      if (rects.some((range) => overlapsClosed(tested, range.bounds))) {
         found.push(Object.freeze({ timelineFrame: sample.timelineFrame, confidence: detection.confidence,
           boxXYXY: detection.boxXYXY, dilatedXYXY: Object.freeze(dilated) }))
       }
@@ -183,6 +187,7 @@ export function evaluateFaceCaptionClearance(input: Readonly<{
 
   const body = {
     schemaVersion: 'face-caption-clearance/v1' as const,
+    ...(input.geometry === 'observed-box' ? { geometry: input.geometry } : {}),
     policySha256: FACE_EVIDENCE_POLICY_SHA256,
     streamHash: stream.streamHash,
     cue: Object.freeze({ startFrame: cue.startFrame, endFrame: cue.endFrame }),

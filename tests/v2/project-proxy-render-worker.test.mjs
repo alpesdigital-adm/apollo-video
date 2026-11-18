@@ -14,6 +14,7 @@ import {
 } from '../../src/v2/domain/public-operation.ts'
 import { projectProxyRenderInputHash, projectRenderSourcesFingerprint } from '../../src/v2/application/project-render-sources.ts'
 import { ASS_EMISSION_POLICY } from '../../src/v2/domain/ass-emission-policy.ts'
+import { FINAL_CAPTION_ANCHOR_POLICY } from '../../src/v2/domain/final-caption-certification.ts'
 import { calculateVersionHash } from '../../src/v2/application/version-hash.ts'
 import { enqueueProjectProxyRenderService, enqueueRenderableSnapshotProxyRenderService } from '../../src/v2/application/enqueue-project-proxy-render.ts'
 import { createExternalAuditContext, materializeActorAuditContext } from '../../src/v2/application/authenticate-api-client.ts'
@@ -1501,7 +1502,8 @@ const sealedSource = (patch, base = source()) => withConsumption(base, alteredCo
 test('S3 the proxy input hash is built over the sealed consumption: kinds v4/v5/v6, independently recomputed, one distinct hash per State, revision or materialization', () => {
   const base = source()
   const plain = {
-    assEmissionPolicy: ASS_EMISSION_POLICY, projectId: base.projectId, projectVersionId: base.projectVersionId,
+    assEmissionPolicy: ASS_EMISSION_POLICY, captionAnchorPolicy: FINAL_CAPTION_ANCHOR_POLICY,
+    projectId: base.projectId, projectVersionId: base.projectVersionId,
     editPlanSnapshotId: base.editPlanSnapshotId, editPlanHash: base.editPlanHash, sourceArtifactId: base.sourceArtifactId,
     sourceManifestId: base.sourceManifestId, sourceSha256: base.sourceSha256,
     renderSourcesFingerprint: projectRenderSourcesFingerprint(base.renderSources), colorPipelineBindings, format: base.format,

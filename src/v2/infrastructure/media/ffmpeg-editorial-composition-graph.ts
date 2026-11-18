@@ -73,16 +73,20 @@ export function buildReframeCropFilter(input: Readonly<{
       frame: keyframe.frame - range.startFrame,
       value: Math.max(0, Math.min(limit, keyframe.crop[key] * scale)),
     }))
-    let expression = points.at(-1)!.value.toFixed(4)
-    for (let index = points.length - 2; index >= 0; index -= 1) {
-      const from = points[index]!
-      const to = points[index + 1]!
+    const segments = points.map((from, index) => {
+      const to = points[index + 1]
+      if (!to || range.interpolation === 'hold') return from.value.toFixed(4)
       const slope = (to.value - from.value) / (to.frame - from.frame)
-      const segment = range.interpolation === 'hold'
-        ? from.value.toFixed(4)
-        : `${from.value.toFixed(4)}+(${slope.toFixed(6)})*(n-${from.frame})`
-      expression = `if(lt(n,${to.frame}),${segment},${expression})`
+      return `${from.value.toFixed(4)}+(${slope.toFixed(6)})*(n-${from.frame})`
+    })
+    // FFmpeg limits expression nesting. Split at the first frame of the
+    // right subtree so long plans preserve the same segment at every frame.
+    const select = (start: number, end: number): string => {
+      if (end - start === 1) return segments[start]!
+      const middle = start + Math.floor((end - start) / 2)
+      return `if(lt(n,${points[middle]!.frame}),${select(start, middle)},${select(middle, end)})`
     }
+    const expression = select(0, segments.length)
     return `2*floor(min(max(${expression},0),${limit})/2)`
   }
   // Single quotes keep the commas of the expression inside one filter argument.

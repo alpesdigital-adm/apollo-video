@@ -109,6 +109,8 @@ export interface SubtitleAnchorDecisionV1 {
 export interface SubtitleAnchorPolicyV1 {
   /** Minimum frames a decision must hold before another change is considered stable. */
   minFramesBetweenChanges: number
+  /** Only v3 can measure outside the observed face when the expanded margin fills the available bands. */
+  faceMarginFallback?: 'observed-box'
   /**
    * What to do when every band is blocked. Never "draw it anyway".
    * - `suppress-cue`: the cue is not drawn and the reason is a HARD issue (the render cannot be approved);

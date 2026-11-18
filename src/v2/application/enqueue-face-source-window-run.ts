@@ -1,7 +1,7 @@
 import { createQueuedPublicOperation } from '../domain/public-operation.ts'
 import { calculateCanonicalHash } from '../domain/canonical-hash.ts'
 import { DomainError } from '../domain/errors.ts'
-import { FACE_EVIDENCE_POLICY, FACE_EVIDENCE_POLICY_SHA256, faceSampleIntervalFrames, faceWindowFrames } from '../domain/face-evidence-policy.ts'
+import { FACE_EVIDENCE_POLICY, FACE_EVIDENCE_POLICY_SHA256, faceSampleIntervalFrames, faceWindowFrames, firstFaceSampleInWindow } from '../domain/face-evidence-policy.ts'
 import type { ApiAccessAuditContext } from '../domain/api-access-control.ts'
 import { materializeActorAuditContext, requireScope, type AuthenticatedExternalActor } from './authenticate-api-client.ts'
 import type { FaceSourceWindowRequestContextRepository } from './ports/face-source-window-request-context.ts'
@@ -86,7 +86,7 @@ export function enqueueFaceSourceWindowRunAsAudit(dependencies: {
     if (end > context.sourceDurationFrames || end - start > faceWindowFrames(sampleIntervalFrames)) {
       throw new DomainError('INVALID_ARGUMENT', 'Face source window is outside the source or longer than the policy allows')
     }
-    if (Math.ceil(start / sampleIntervalFrames) * sampleIntervalFrames >= end) {
+    if (firstFaceSampleInWindow(start, end, sampleIntervalFrames) >= end) {
       throw new DomainError('INVALID_ARGUMENT', 'Face source window contains no sampled frame')
     }
     const operation = createQueuedPublicOperation({

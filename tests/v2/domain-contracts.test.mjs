@@ -2378,6 +2378,7 @@ test('T-FR-236 project transitions are exhaustive, convergent and fail closed', 
   )
   assert.equal(canTransitionProjectStatus('reviewing-proxy', 'rendering-final'), true)
   assert.equal(canTransitionProjectStatus('rendering-final', 'completed'), true)
+  assert.equal(canTransitionProjectStatus('completed', 'revising'), true)
   assert.equal(canTransitionProjectStatus('completed', 'rendering-final'), false)
   assert.equal(canTransitionProjectStatus('archived', 'draft'), false)
   expectDomainError(

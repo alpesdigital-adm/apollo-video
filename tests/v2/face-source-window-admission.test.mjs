@@ -3,6 +3,7 @@ import test from 'node:test'
 
 import { createExternalAuditContext } from '../../src/v2/application/authenticate-api-client.ts'
 import { enqueueFaceSourceWindowRunService } from '../../src/v2/application/enqueue-face-source-window-run.ts'
+import { faceSourceProbeClock } from '../../src/v2/infrastructure/prisma/face-source-window-repository.ts'
 import { parseFaceSourceWindowRunRequest } from '../../src/v2/public-api/perception-producer-contract.ts'
 
 /**
@@ -34,6 +35,12 @@ function harness({ ctx = context(), replay = null } = {}) {
   return { calls, service, request }
 }
 
+test('the admission clock recovers an integer rate from ingest rounding and refuses fractional rates', () => {
+  const manifest = (fps) => JSON.stringify({ probe: { fps, duration: 102.833333 } })
+  assert.deepEqual(faceSourceProbeClock(manifest(30.000000097244733)), { fps: 30, durationFrames: 3085 })
+  assert.equal(faceSourceProbeClock(manifest(30000 / 1001)), null)
+})
+
 test('a window of source frames is queued under the V9 source profile with a server-owned cadence', async () => {
   const { calls, service, request } = harness()
   const result = await service(request())
@@ -61,6 +68,14 @@ test('the cadence follows the SOURCE frame rate and bounds the window by the 60-
   await slow.service(slow.request({ window: { startSourceFrame: 0, endSourceFrame: 60 } }))
   assert.equal(slow.calls.created[0].context.sampleIntervalFrames, 1)
   await assert.rejects(slow.service(slow.request({ window: { startSourceFrame: 0, endSourceFrame: 61 }, idempotencyKey: 'idem-2' })), { code: 'INVALID_ARGUMENT' })
+})
+
+test('an explicit one-frame window can observe the end of a cut off the regular cadence', async () => {
+  const { calls, service, request } = harness()
+  const window = { startSourceFrame: 898, endSourceFrame: 899 }
+  await service(request({ window }))
+  assert.deepEqual(calls.created[0].context.sourceWindow, window)
+  assert.equal(calls.created[0].context.sampleIntervalFrames, 5)
 })
 
 test('windows that cannot be observed are refused before anything is queued', async () => {

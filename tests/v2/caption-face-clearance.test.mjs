@@ -4,7 +4,8 @@ import test from 'node:test'
 import { canvasBandSourceAreas, createCaptionProjection } from '../../src/v2/domain/caption-canvas-projection.ts'
 import { combineClearanceStates, evaluateBandFaceClearance, unprojectableBandClearance } from '../../src/v2/domain/caption-face-clearance.ts'
 import { collectFaceSourceEvidenceStream } from '../../src/v2/domain/face-source-evidence-stream.ts'
-import { sealedSourceWindow, sourceExpectation } from './helpers/face-source-envelope-v3.mjs'
+import { sealedSourceWindow, sourceExpectation, sourceSample, sourceWindowInput } from './helpers/face-source-envelope-v3.mjs'
+import { createFaceProducerEnvelopeV3 } from '../../src/v2/domain/face-producer-envelope-v3.ts'
 
 /**
  * W65/W65b: the three-state face clearance of a caption BAND of the variant canvas. The detections live in the source frame
@@ -89,6 +90,29 @@ test('incomplete or untrusted evidence is unknown, even where a detection would 
   const foreign = collectFaceSourceEvidenceStream([sealedSourceWindow({ start: 0, end: 300, rowsAt: () => [FAR] })], sourceExpectation({ sourceSha256: 'f'.repeat(64) }))
   const refused = evaluate(projection, evidenceOf(foreign))
   assert.equal(refused.state, 'unknown'); assert.ok(refused.reasons.includes('UNTRUSTED_EVIDENCE_NEAR_CUE'))
+})
+
+test('a caption at an off-cadence cut needs a trusted last frame before it can use the observed face margin', () => {
+  const projection = model(LANDSCAPE)
+  const window = { startFrame: 280, endFrame: 299 }
+  const near = [0.9, 0.40, 0.30, 0.55, 0.40]
+  const earlier = sealedSourceWindow({ start: 0, end: 298, rowsAt: () => [near] })
+  const check = (...envelopes) => evaluateBandFaceClearance({
+    projection, evidence: evidenceOf(collectFaceSourceEvidenceStream([earlier, ...envelopes], sourceExpectation())),
+    band: BAND, window, allowObservedFaceClearance: true,
+  })
+  const unbracketed = check()
+  assert.equal(unbracketed.state, 'occupied')
+  assert.ok(unbracketed.reasons.includes('NO_SAMPLE_AFTER_CUE'))
+
+  const last = (rows) => createFaceProducerEnvelopeV3(sourceWindowInput({
+    start: 298, end: 299, samples: [sourceSample({ sourceFrame: 298, rows })],
+  }))
+  const clear = check(last([near]))
+  assert.equal(clear.state, 'free-certified')
+  assert.equal(clear.evaluations[0].kind, 'observed-face-clearance')
+  assert.match(clear.evaluations[0].clearanceHash, /^[a-f0-9]{64}$/)
+  assert.equal(check(last([rowInsideBand(projection, BAND, window)])).state, 'occupied')
 })
 
 test('spans are judged per clip: another source without evidence, or a hole in the timeline, makes the band unknown', () => {
