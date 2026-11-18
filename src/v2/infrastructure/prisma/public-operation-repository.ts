@@ -1139,21 +1139,24 @@ export async function persistManyOperationStatusEvents(
 /**
  * A project is in `rendering-final` (or `completed`) because of a final export of its current Version. The project has ONE status,
  * but a Version has one export per output: another output's export of that very Version is admitted beside it with the status left
- * as it is, provided a sibling export (queued, running or done) put it there and NO live or finished export of THIS output exists
- * (an output is exported once per Version, exactly as a single-output project always was).
+ * as it is, provided an export for another output put it there. A newer approved proxy can supersede a finished export,
+ * while two operations for the same output must never run together or export the same approval twice.
  */
 async function admitSiblingFinalExport(transaction: Prisma.TransactionClient, input: Readonly<{
   workspaceId: string; projectId: string; projectVersionId: string; operationId: string
   outputVariantId: string; outputAspectRatio: string
+  proxyReviewId: string; proxyReviewHash: string
 }>): Promise<boolean> {
   const finals = await transaction.v2ProjectFinalExportOperation.findMany({
     where: { workspaceId: input.workspaceId, projectId: input.projectId, projectVersionId: input.projectVersionId,
       operationId: { not: input.operationId }, operation: { status: { notIn: ['failed', 'canceled'] } } },
-    select: { outputVariantId: true, outputAspectRatio: true },
+    select: { outputVariantId: true, outputAspectRatio: true, proxyReviewId: true, proxyReviewHash: true, operation: { select: { status: true } } },
   })
   const ofThisOutput = (row: Readonly<{ outputVariantId: string | null; outputAspectRatio: string }>) =>
     row.outputVariantId === input.outputVariantId || (row.outputVariantId === null && row.outputAspectRatio === input.outputAspectRatio)
-  if (finals.length === 0 || finals.some(ofThisOutput)) return false
+  if (!finals.some((row) => !ofThisOutput(row)) || finals.some((row) => ofThisOutput(row) && (
+    row.operation.status !== 'succeeded' || (row.proxyReviewId === input.proxyReviewId && row.proxyReviewHash === input.proxyReviewHash)
+  ))) return false
   return await transaction.v2Project.count({ where: { id: input.projectId, workspaceId: input.workspaceId,
     currentVersionId: input.projectVersionId, status: { in: ['rendering-final', 'completed'] } } }) === 1
 }
@@ -2569,7 +2572,8 @@ export class PrismaPublicOperationRepository implements PublicOperationRepositor
           if (project.count !== 1 && !(await admitSiblingFinalExport(transaction, {
             workspaceId: input.operation.workspaceId, projectId: finalExportContext!.projectId,
             projectVersionId: finalExportContext!.projectVersionId, operationId: input.operation.id,
-            outputVariantId: admittedOutputVariantId!, outputAspectRatio: finalExportContext!.outputSpec.aspectRatio }))) {
+            outputVariantId: admittedOutputVariantId!, outputAspectRatio: finalExportContext!.outputSpec.aspectRatio,
+            proxyReviewId: finalExportContext!.proxyReviewId, proxyReviewHash: finalExportContext!.proxyReviewHash }))) {
             throw new DomainError('PROJECT_TRANSITION_REJECTED', 'Project cannot enter final rendering from its current status')
           }
         } else if (perceptionContext) {

@@ -53,6 +53,7 @@ export const FINAL_CAPTION_CERTIFICATION_POLICY = deepFreeze({
     band: 'free-certified',
     certifiedBy: ['face-clearance', 'observed-face-clearance', 'geometry-outside-foreground'] as const,
     pixelCritic: 'required',
+    pixelDecode: 'bounded-frame-batches/v1',
     pixelHardCodes: ['CAPTION_PLACEMENT_MISMATCH', 'SUBTITLE_FACE_OVERLAP_IN_PIXELS'],
   },
   uncertifiedCue: {

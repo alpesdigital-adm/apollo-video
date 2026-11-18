@@ -71,7 +71,7 @@ export class FfmpegCaptionPixelCritic implements CaptionPixelCritic {
     const frameBytes = width * height * 3
     const { stdout } = await execFileAsync(this.ffmpegPath, [
       '-hide_banner', '-loglevel', 'error', '-i', path, '-vf', `select='${select}'`, '-fps_mode', 'passthrough',
-      '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1',
+      '-frames:v', String(frames.length), '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1',
     ], { encoding: 'buffer', maxBuffer: Math.min(MAX_FRAME_BYTES, frameBytes * frames.length + 1024), windowsHide: true, ...(signal ? { signal } : {}) })
     if (stdout.byteLength !== frameBytes * frames.length) {
       throw new DomainError('RENDER_OUTPUT_INVALID', 'The caption pixel critic could not decode every sampled frame')
@@ -91,19 +91,24 @@ export class FfmpegCaptionPixelCritic implements CaptionPixelCritic {
     try {
       const control = await request.renderControl()
       const { width, height } = plan.canvas
-      const [delivered, controlFrames] = await Promise.all([
-        this.decode(request.deliveredPath, frames, width, height, request.signal),
-        this.decode(control.path, frames, width, height, request.signal),
-      ])
+      const framesPerBatch = Math.floor((MAX_FRAME_BYTES - 1024) / (width * height * 3))
+      if (framesPerBatch < 1) throw new DomainError('RENDER_OUTPUT_INVALID', 'A caption sample exceeds the decoded frame byte limit')
       const placedFrames = new Set(plan.subtitleAnchorPlan!.decisions
         .filter((decision) => decision.anchor !== null)
         .flatMap((decision) => frames.filter((frame) => frame >= decision.startFrame && frame < decision.endFrame)))
       const samples: CaptionFootprintSample[] = []
-      for (const [index, frame] of frames.entries()) {
-        const measured = captionFootprintOf(delivered[index]!, controlFrames[index]!, width, height)
-        const faceBoxes = this.faceVeto && placedFrames.has(frame)
-          ? await this.faceVeto.detect({ width, height, rgb: controlFrames[index]! }) : undefined
-        samples.push(Object.freeze({ frame, footprint: measured.footprint, changedPixels: measured.changedPixels, ...(faceBoxes ? { faceBoxes } : {}) }))
+      for (let offset = 0; offset < frames.length; offset += framesPerBatch) {
+        const batch = frames.slice(offset, offset + framesPerBatch)
+        const [delivered, controlFrames] = await Promise.all([
+          this.decode(request.deliveredPath, batch, width, height, request.signal),
+          this.decode(control.path, batch, width, height, request.signal),
+        ])
+        for (const [index, frame] of batch.entries()) {
+          const measured = captionFootprintOf(delivered[index]!, controlFrames[index]!, width, height)
+          const faceBoxes = this.faceVeto && placedFrames.has(frame)
+            ? await this.faceVeto.detect({ width, height, rgb: controlFrames[index]! }) : undefined
+          samples.push(Object.freeze({ frame, footprint: measured.footprint, changedPixels: measured.changedPixels, ...(faceBoxes ? { faceBoxes } : {}) }))
+        }
       }
       return Object.freeze({ issues: evaluateCaptionPixels({ plan, samples, faceVeto }), samples: Object.freeze(samples), measurement: 'completed' as const })
     } catch (error) {
