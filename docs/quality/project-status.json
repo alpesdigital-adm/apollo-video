@@ -2302,20 +2302,16 @@
         "186dd251b68f-1",
         "9eeab33b085e-1"
       ],
-      "state": "fila",
-      "construction": "not-started",
+      "state": "pendente-validacao",
+      "construction": "implemented",
       "integration": "not-integrated",
-      "validation": "none",
+      "validation": "real-e2e",
       "deployment": "pending",
       "acceptance": "pending",
       "blockers": [
         {
-          "kind": "implementation",
-          "text": "Execução não iniciada. Pré-requisitos abertos: Diretor sem janelas de rosto (W64), final de duas saídas em PostgreSQL (W66), critic dos pixels finais (W67) e override com recompilação (W68). A taxa do V9 em vídeo (74,6% foi medido em JPEG) será medida nesta jornada."
-        },
-        {
           "kind": "validation",
-          "text": "Produzir evidência do recorte com dados, workers, PostgreSQL, API e output reais conforme o plano; promoção individual exige cobrir o pedido literal."
+          "text": "A reexportação nativa foi validada na branch codex/w70-native-caption-placement. A integração ao main e a verificação em CI seguem pendentes."
         },
         {
           "kind": "deployment",
@@ -2323,19 +2319,49 @@
         },
         {
           "kind": "owner-acceptance",
-          "text": "Aceite global permanece separado; novos MP4s exigem revisão vinculada aos próprios hashes."
+          "text": "O proprietário aprovou a versão legendada para revisão. Os MP4s nativos reexportados têm hashes próprios e seguem para revisão."
         }
       ],
       "evidence": [
         {
           "type": "repo",
           "ref": "docs/PLANO-WAVES-61-70.md",
-          "scope": "W70: escopo, dependências, IDs e critérios planejados; não é execução ou validação.",
+          "scope": "Escopo, dependências, IDs e critérios da jornada W70.",
           "role": "planned-not-started"
+        },
+        {
+          "type": "private",
+          "ref": "Apollo/w61-70-20261008/w70/rodada-3-apollo-w70r3-final-6fc075/w70-manifest.json",
+          "scope": "DirectorRun registrado no PostgreSQL, dois MP4s nativos inspecionados e criticados, com 57 blocos de legenda omitidos. O proprietário aprovou a correção visual posterior em MP4s de revisão.",
+          "role": "real-e2e"
+        },
+        {
+          "type": "private",
+          "ref": "Apollo/w61-70-20261008/w70/nativa-apollo-w70-caption-d18a75/native-caption-plan.txt",
+          "scope": "Planejador nativo executado com o EditPlan persistido, o master real e envelope V9 do quadro fonte 3083. 57 blocos na faixa inferior, zero omissões e zero overflows para prévia e final em ambos os formatos.",
+          "role": "implementation"
+        },
+        {
+          "type": "private",
+          "ref": "Apollo/w61-70-20261008/w70/nativa-apollo-w70-caption-d18a75/pixel-noise-evidence.ndjson",
+          "scope": "Reprodução das quatro detecções espúrias nas prévias com controles de SHA idêntico aos recibos. A versão corrigida removeu somente os componentes destacados fora da faixa do texto nesses quadros.",
+          "role": "implementation"
+        },
+        {
+          "type": "private",
+          "ref": "Apollo/w61-70-20261008/w70/nativa-apollo-w70-caption-d18a75/native-outputs.json",
+          "scope": "Checkpoint com o mesmo EditPlan e DirectorRun, reaberto por Command da API. As duas prévias aprovadas vinculam as operações de exportação reais. Recibos, hashes e críticos de pixels registrados por MP4.",
+          "role": "real-e2e"
+        },
+        {
+          "type": "private",
+          "ref": "Apollo/w61-70-20261008/w70/nativa-apollo-w70-caption-d18a75/native-qa.json",
+          "scope": "Decodificação integral, 2329 quadros a 30 fps, áudio idêntico à exportação de referência e 57 blocos renderizados sem omissões por formato. O crítico independente amostrou 540 quadros de cada MP4.",
+          "role": "real-e2e"
         }
       ],
-      "nextAction": "Fila W70 depois dos subescopos aplicáveis de W61 a W69: reingerir o master real preservado pelo fluxo V2 (briefing e formato antes da Direção; Commands pela API), produzir dois MP4s reais com lineage, quality e receipts próprios, medir o V9 em vídeo do master, revisar continuidade, cortes, enquadramento e legendas e aceitar visualmente os hashes. Não iniciar por contagem de puros; implantação na DigitalOcean e aceite do proprietário seguem separados.",
-      "notes": "Estimativa 8–12 h de desenvolvimento; CI/revisão fora. IDs compartilhados são cumulativos e não duplicam tarefas. Código existente deve ser inspecionado antes de ampliar; a fila desta wave não reclassifica capabilities existentes. Historico da nextAction substituida em13/10: Executar após os pré-requisitos definidos no plano e registrar a prova do recorte por ID."
+      "nextAction": "Revisar os MP4s nativos e registrar o aceite vinculado aos hashes. Integrar a correção e verificar a CI de main.",
+      "notes": "O teste roda na DigitalOcean isolada. A política prefere a faixa fora da margem facial e usa a caixa observada quando há espaço abaixo do rosto. Casos em que o texto inevitavelmente cruza a caixa facial ainda precisam de observações independentes de olhos e boca."
     },
     {
       "id": "W51",
