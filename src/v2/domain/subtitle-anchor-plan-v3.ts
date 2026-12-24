@@ -88,7 +88,7 @@ const SHA256 = /^[a-f0-9]{64}$/
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/
 const STATES = Object.freeze(['free-certified', 'occupied', 'unknown'] as const)
 
-function buildFaceClearanceEvidence(projection: Readonly<CaptionProjection> | null, evidence: readonly FaceEvidenceForSource[]): FaceClearanceEvidenceV1 {
+function buildFaceClearanceEvidence(projection: Readonly<CaptionProjection> | null, evidence: readonly FaceEvidenceForSource[], landmarksAllowed: boolean): FaceClearanceEvidenceV1 {
   const streams = Object.freeze(evidence.map((entry) => Object.freeze(entry.stream === null ? {
     sourceArtifactId: entry.sourceArtifactId, streamHash: null, sourceSha256: null, frameDomain: 'source' as const, sourceFps: null,
     unavailableReason: entry.unavailableReason, trustedEnvelopeHashes: Object.freeze([] as string[]),
@@ -104,7 +104,7 @@ function buildFaceClearanceEvidence(projection: Readonly<CaptionProjection> | nu
     untrusted: Object.freeze(entry.stream.untrusted.map((item) => Object.freeze({
       envelopeHash: item.envelopeHash, startSourceFrame: item.startSourceFrame, endSourceFrame: item.endSourceFrame, reasons: Object.freeze([...item.reasons]),
     }))),
-    ...(entry.landmarks ? { landmarkStreamHash: entry.landmarks.streamHash } : {}),
+    ...(landmarksAllowed && entry.landmarks ? { landmarkStreamHash: entry.landmarks.streamHash } : {}),
   })).toSorted((left, right) => left.sourceArtifactId.localeCompare(right.sourceArtifactId)))
   const body = Object.freeze({
     schemaVersion: FACE_CLEARANCE_EVIDENCE_SCHEMA,
@@ -436,7 +436,7 @@ export function createSubtitleAnchorPlanV3(input: Readonly<{
     )),
     policy,
     bands,
-    faceClearance: buildFaceClearanceEvidence(input.projection, input.faceEvidence),
+    faceClearance: buildFaceClearanceEvidence(input.projection, input.faceEvidence, policy.faceLandmarkClearance === 'landmark-zones'),
     ...(input.ocrEvidence ? { ocrEvidence: Object.freeze({ ...input.ocrEvidence }) } : {}),
     decisions: Object.freeze(decisions),
     issues: sortedIssues(decisions),
