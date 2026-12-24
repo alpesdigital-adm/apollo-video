@@ -17,7 +17,7 @@ const action = (overrides) => Object.freeze({ schemaVersion: 1, kind: 'continue-
 
 test('a declared spoken call is located even when the action only asks the viewer to keep watching', () => {
   const found = locateSpokenCta({ action: action({ verbalCta: 'já reserve a sua data' }), language: 'pt', fps: FPS, words, clips })
-  assert.deepEqual(found, { clipId: 'clip-1', startSeconds: 2, endSeconds: 3.8 })
+  assert.deepEqual(found, { clipId: 'clip-1', startSeconds: 2.4, endSeconds: 3.8 })
 })
 
 test('without a declared spoken call, an action that only keeps the viewer watching has nothing to locate', () => {
