@@ -306,13 +306,13 @@ export async function commitSealedChild(client, {
 }
 
 /** A plan that plays each recording whole, one after the other (`clipFrames` overrides a recording's length). */
-export function planPlayingRecordings(recordings, { fps = 30, clipFrames = {} } = {}) {
-  const transcript = createMediaTranscript({ language: 'pt-BR', text: 'Fonte controlada.', words: [{ word: 'Fonte', start: 0, end: 1 }, { word: 'controlada.', start: 1, end: 2 }],
+export function planPlayingRecordings(recordings, { fps = 30, clipFrames = {}, transcript: given = null, sourceDurationSeconds = 2 } = {}) {
+  const transcript = given ?? createMediaTranscript({ language: 'pt-BR', text: 'Fonte controlada.', words: [{ word: 'Fonte', start: 0, end: 1 }, { word: 'controlada.', start: 1, end: 2 }],
     segments: [{ id: 0, start: 0, end: 2, text: 'Fonte controlada.' }], provider: 'controlled', model: 'explicit-domain-fixture' })
   return (parentPlan) => {
     const first = recordings[0]
     const base = compileInitialSourceEditPlan({ id: parentPlan.id, projectVersionId: parentPlan.projectVersionId, transcriptId: `transcript-${first.slug}`, transcript,
-      sourceArtifactId: first.names.sourceArtifactId, sourceDurationSeconds: 2, fps, createdAt: parentPlan.createdAt })
+      sourceArtifactId: first.names.sourceArtifactId, sourceDurationSeconds, fps, createdAt: parentPlan.createdAt })
     let cursor = 0
     const clips = recordings.map((recording) => {
       const frames = clipFrames[recording.slug] ?? recording.receipt.document.sourceProbe.frames.length
