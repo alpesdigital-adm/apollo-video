@@ -52,6 +52,7 @@ const CANVAS = Object.freeze({ width: 960, height: 540 })
 const FPS = 30
 const CUE_FRAMES = Object.freeze({ startFrame: 100, endFrame: 130 })
 const INK_HEIGHT_FRACTION = 0.045
+const INK_OUTLINE_PX = 3 // the black contour drawn around the white block, which the critic also sees as caption ink
 
 const hashFile = async (path) => { const hash = createHash('sha256'); for await (const chunk of createReadStream(path)) hash.update(chunk); return hash.digest('hex') }
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex')
@@ -177,7 +178,8 @@ async function pixelControls(ctx, photo, directory, population) {
   const mouthC = toPx((points[3][0] + points[4][0]) / 2, (points[3][1] + points[4][1]) / 2)
   const boxPx = [mapped[0][0] * CANVAS.width, mapped[0][1] * CANVAS.height, mapped[0][2] * CANVAS.width, mapped[0][3] * CANVAS.height]
   const zonePx = [zone.x * CANVAS.width, zone.y * CANVAS.height, (zone.x + zone.width) * CANVAS.width, (zone.y + zone.height) * CANVAS.height]
-  const belowTop = Math.ceil(zonePx[3]) + 2, belowHeight = Math.floor(boxPx[3]) - belowTop
+  // executor v2 (adendo 2): the 2 px gap is measured from the OUTLINE of the ink, which reaches INK_OUTLINE_PX above the white block
+  const belowTop = Math.ceil(zonePx[3]) + 2 + INK_OUTLINE_PX, belowHeight = Math.floor(boxPx[3]) - belowTop
   const cases = [
     { name: 'i ink over the eyes', ink: { x: eyeC[0] - inkW / 2, y: eyeC[1] - inkH / 2, w: inkW, h: inkH }, expectOverlap: true },
     { name: 'ii ink over the mouth', ink: { x: mouthC[0] - inkW / 2, y: mouthC[1] - inkH / 2, w: inkW, h: inkH }, expectOverlap: true },
@@ -193,7 +195,7 @@ async function pixelControls(ctx, photo, directory, population) {
     const { x, y, w, h } = entry.ink
     const delivered = join(directory, `delivered-${index}.mp4`)
     const enable = `enable='between(n,${CUE_FRAMES.startFrame},${CUE_FRAMES.endFrame - 1})'`
-    ffmpeg(ctx, ['-i', control, '-vf', `drawbox=x=${x - 3}:y=${y - 3}:w=${w + 6}:h=${h + 6}:color=black:t=fill:${enable},drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=white:t=fill:${enable}`, ...encode, delivered])
+    ffmpeg(ctx, ['-i', control, '-vf', `drawbox=x=${x - INK_OUTLINE_PX}:y=${y - INK_OUTLINE_PX}:w=${w + 2 * INK_OUTLINE_PX}:h=${h + 2 * INK_OUTLINE_PX}:color=black:t=fill:${enable},drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=white:t=fill:${enable}`, ...encode, delivered])
     const critic = new FfmpegCaptionPixelCritic({ ffmpegPath: ctx.ffmpegPath, landmarkVeto: veto })
     const verification = await critic.verify({ plan, deliveredPath: delivered, renderControl: async () => ({ path: control }) })
     const codes = verification.issues.map((issue) => issue.code)

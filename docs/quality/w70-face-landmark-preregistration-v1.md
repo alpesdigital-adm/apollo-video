@@ -99,3 +99,19 @@ precisa. Fixo-os aqui, antes de medir, sem mudar nenhum limiar:
    dos landmarks. A4 também confere que, sem `landmarkVeto`, o crítico continua devolvendo `FACE_PIXEL_CHECK_UNAVAILABLE` e `landmarkVeto: 'unavailable'`.
 
 Resultados vão para `docs/quality/w70-face-landmark-results-v1.md`, com falhas incluídas.
+
+## 10. Adendo 2 (24/12/2026, depois da execução 1 e antes da execução 2)
+
+**Execução 1 (executor v1, commit `3c0c84bb`)**: A1, A2, A3 e A6 passaram nas duas fotos; A4 passou em (i), (ii) e (iv) nas duas fotos, e (iii) ficou
+`não aplicável` na foto `9295ab265fafd8e5` (a caixa deixa 2,6% da altura abaixo da zona). Em `1580caef8efed517` o controle A4-(iii) **reprovou**:
+o crítico acusou `SUBTITLE_FACE_OVERLAP_IN_PIXELS`. Os dados brutos estão em `docs/quality/w70-face-landmark-measurements/run1-executor-v1.json`.
+
+**Causa (do executor, não da política nem do crítico)**: a tinta sintética tem um contorno preto de 3 px ao redor do bloco branco, e o crítico mede a
+caixa de TODA a tinta alterada. O executor v1 começava o bloco branco 2 px abaixo da zona, então o contorno invadia a zona em 1 px. O crítico fez o que
+deve: tinta que toca a zona é reprovada.
+
+**Mudança do executor v2** (só o estímulo de A4-(iii); nenhum limiar, política de landmarks, margem ou critério muda): o bloco branco começa
+`2 + 3` px abaixo da zona, de modo que o **contorno** fica a 2 px dela; se sobrarem menos de 4 px de altura até a base da caixa, o controle é
+`não aplicável`. **Divulgação**: o estímulo foi ajustado depois de eu ver que a execução 1 reprovou nele; as duas fotos continuam sendo as mesmas e a
+execução 2 NÃO é independente da 1 (mesmas fotos, mesmo modelo). Ela serve para mostrar que a falha era do estímulo; a execução 1 permanece publicada
+como resultado da versão anterior do executor. A afirmação de exatidão continua dependendo do §8.

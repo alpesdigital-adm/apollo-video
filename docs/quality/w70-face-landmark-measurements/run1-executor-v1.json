@@ -1,0 +1,476 @@
+{
+  "policy": {
+    "finalCertificationPolicySha256": "7963dcdcd520b1782a2ecba6f8c82d1aeab665f7db2899533345bc5a72b52f09",
+    "finalAnchorPolicySha256": "d52ca36fce0e96e594739316c3ed6fcc1a1aeacec930528ee0184ea5cf0cc504"
+  },
+  "model": {
+    "id": "omz-landmarks-regression-retail-0009",
+    "xmlSha256": "636c547fd4d784d81be1be7bafc6376396aae60fa8e91664566ddc562f993f2c",
+    "binSha256": "0700711ab6d1a738cc16fafda2b040de8e9e0cc8b13430ee3ddd6abbe8c81969"
+  },
+  "runtime": null,
+  "photos": [
+    {
+      "id": "1580caef8efed517",
+      "v9Faces": 1,
+      "population": 1,
+      "otherV9Faces": [],
+      "producer": {
+        "name": "openvino-landmarks-regression-retail-0009",
+        "platform": "win32",
+        "pythonVersion": "3.14",
+        "openvinoVersion": "2026.4.0-22959-99c81491cc3-releases/2026/4",
+        "opencvVersion": "5.1.0",
+        "numpyVersion": "2.5.1",
+        "pythonExecutableSha256": "467014615a5255aca450ae88100dd2caf887da87657f00e3c2171ec44a685aec",
+        "bridgeSha256": "e5b94099f1e4db541ef6a09d3e6f84dbd5b72a6804b9b89eeeae183db20a9e35",
+        "modelXmlSha256": "636c547fd4d784d81be1be7bafc6376396aae60fa8e91664566ddc562f993f2c",
+        "modelBinSha256": "0700711ab6d1a738cc16fafda2b040de8e9e0cc8b13430ee3ddd6abbe8c81969"
+      },
+      "a2": [
+        {
+          "sameBytes": true,
+          "sha256": "ca663c5680e05e323d2534e2390a9073ee453176c779cf364166294e9ca4abe8"
+        }
+      ],
+      "a1": [
+        {
+          "ok": true,
+          "reason": null,
+          "pointsInCrop": [
+            [
+              0.22536048293113708,
+              0.3571576178073883
+            ],
+            [
+              0.6727327108383179,
+              0.3204691708087921
+            ],
+            [
+              0.4376126825809479,
+              0.5343853235244751
+            ],
+            [
+              0.2775096595287323,
+              0.6792385578155518
+            ],
+            [
+              0.705561101436615,
+              0.6492774486541748
+            ]
+          ],
+          "metrics": {
+            "zoneHeightOverBoxHeight": 0.7324107157955642,
+            "freeFractionBelowZoneInBox": 0.15092447455317345,
+            "interocularPx": 50.46844294249549,
+            "interocularOverBoxWidth": 0.45000488123399773
+          }
+        }
+      ],
+      "a3": [
+        [
+          {
+            "name": "1 eyes with landmarks",
+            "expected": "occupied",
+            "got": "occupied",
+            "applicable": true,
+            "pass": true
+          },
+          {
+            "name": "2 mouth with landmarks",
+            "expected": "occupied",
+            "got": "occupied",
+            "applicable": true,
+            "pass": true
+          },
+          {
+            "name": "3 below the zone, inside the box, with landmarks",
+            "expected": "free-certified",
+            "got": "free-certified",
+            "applicable": true,
+            "pass": true
+          },
+          {
+            "name": "4 eyes without landmarks",
+            "expected": "occupied",
+            "got": "occupied",
+            "applicable": true,
+            "pass": true
+          },
+          {
+            "name": "5 below the zone without landmarks",
+            "expected": "occupied",
+            "got": "occupied",
+            "applicable": true,
+            "pass": true
+          },
+          {
+            "name": "6 tampered landmark evidence is never free-certified",
+            "expected": "not free-certified",
+            "got": "occupied",
+            "applicable": true,
+            "pass": true
+          }
+        ]
+      ],
+      "a4": {
+        "applicable": true,
+        "zonePx": [
+          428.5456968234339,
+          107.21839890787432,
+          484.2189651459642,
+          164.88207635539212
+        ],
+        "boxPx": [
+          428.50712299346924,
+          97.63028115034103,
+          487.649188041687,
+          175.9825336933136
+        ],
+        "cases": [
+          {
+            "name": "i ink over the eyes",
+            "applicable": true,
+            "ink": {
+              "x": 407,
+              "y": 113,
+              "w": 96,
+              "h": 24
+            },
+            "measurement": "completed",
+            "landmarkVeto": "ran",
+            "codes": [
+              "CAPTION_PLACEMENT_MISMATCH",
+              "FACE_PIXEL_CHECK_UNAVAILABLE",
+              "SUBTITLE_FACE_OVERLAP_IN_PIXELS",
+              "CAPTION_PLACEMENT_MISMATCH",
+              "SUBTITLE_FACE_OVERLAP_IN_PIXELS",
+              "CAPTION_PLACEMENT_MISMATCH",
+              "SUBTITLE_FACE_OVERLAP_IN_PIXELS"
+            ],
+            "overlapped": true,
+            "expectOverlap": true,
+            "withoutVetoCodes": [
+              "CAPTION_PLACEMENT_MISMATCH",
+              "FACE_PIXEL_CHECK_UNAVAILABLE",
+              "CAPTION_PLACEMENT_MISMATCH",
+              "CAPTION_PLACEMENT_MISMATCH"
+            ],
+            "withoutVetoLandmarkVeto": "unavailable",
+            "pass": true
+          },
+          {
+            "name": "ii ink over the mouth",
+            "applicable": true,
+            "ink": {
+              "x": 410,
+              "y": 138,
+              "w": 96,
+              "h": 24
+            },
+            "measurement": "completed",
+            "landmarkVeto": "ran",
+            "codes": [
+              "CAPTION_PLACEMENT_MISMATCH",
+              "FACE_PIXEL_CHECK_UNAVAILABLE",
+              "SUBTITLE_FACE_OVERLAP_IN_PIXELS",
+              "CAPTION_PLACEMENT_MISMATCH",
+              "SUBTITLE_FACE_OVERLAP_IN_PIXELS",
+              "CAPTION_PLACEMENT_MISMATCH",
+              "SUBTITLE_FACE_OVERLAP_IN_PIXELS"
+            ],
+            "overlapped": true,
+            "expectOverlap": true,
+            "withoutVetoCodes": [
+              "CAPTION_PLACEMENT_MISMATCH",
+              "FACE_PIXEL_CHECK_UNAVAILABLE",
+              "CAPTION_PLACEMENT_MISMATCH",
+              "CAPTION_PLACEMENT_MISMATCH"
+            ],
+            "withoutVetoLandmarkVeto": "unavailable",
+            "pass": true
+          },
+          {
+            "name": "iii ink below the zone, inside the box",
+            "applicable": true,
+            "ink": {
+              "x": 429,
+              "y": 167,
+              "w": 59,
+              "h": 8
+            },
+            "measurement": "completed",
+            "landmarkVeto": "ran",
+            "codes": [
+              "CAPTION_PLACEMENT_MISMATCH",
+              "FACE_PIXEL_CHECK_UNAVAILABLE",
+              "SUBTITLE_FACE_OVERLAP_IN_PIXELS",
+              "CAPTION_PLACEMENT_MISMATCH",
+              "SUBTITLE_FACE_OVERLAP_IN_PIXELS",
+              "CAPTION_PLACEMENT_MISMATCH",
+              "SUBTITLE_FACE_OVERLAP_IN_PIXELS"
+            ],
+            "overlapped": true,
+            "expectOverlap": false,
+            "withoutVetoCodes": [
+              "CAPTION_PLACEMENT_MISMATCH",
+              "FACE_PIXEL_CHECK_UNAVAILABLE",
+              "CAPTION_PLACEMENT_MISMATCH",
+              "CAPTION_PLACEMENT_MISMATCH"
+            ],
+            "withoutVetoLandmarkVeto": "unavailable",
+            "pass": false
+          },
+          {
+            "name": "iv ink outside the box",
+            "applicable": true,
+            "ink": {
+              "x": 309,
+              "y": 125,
+              "w": 96,
+              "h": 24
+            },
+            "measurement": "completed",
+            "landmarkVeto": "ran",
+            "codes": [
+              "CAPTION_PLACEMENT_MISMATCH",
+              "FACE_PIXEL_CHECK_UNAVAILABLE",
+              "CAPTION_PLACEMENT_MISMATCH",
+              "CAPTION_PLACEMENT_MISMATCH"
+            ],
+            "overlapped": false,
+            "expectOverlap": false,
+            "withoutVetoCodes": [
+              "CAPTION_PLACEMENT_MISMATCH",
+              "FACE_PIXEL_CHECK_UNAVAILABLE",
+              "CAPTION_PLACEMENT_MISMATCH",
+              "CAPTION_PLACEMENT_MISMATCH"
+            ],
+            "withoutVetoLandmarkVeto": "unavailable",
+            "pass": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "9295ab265fafd8e5",
+      "v9Faces": 1,
+      "population": 1,
+      "otherV9Faces": [],
+      "producer": {
+        "name": "openvino-landmarks-regression-retail-0009",
+        "platform": "win32",
+        "pythonVersion": "3.14",
+        "openvinoVersion": "2026.4.0-22959-99c81491cc3-releases/2026/4",
+        "opencvVersion": "5.1.0",
+        "numpyVersion": "2.5.1",
+        "pythonExecutableSha256": "467014615a5255aca450ae88100dd2caf887da87657f00e3c2171ec44a685aec",
+        "bridgeSha256": "e5b94099f1e4db541ef6a09d3e6f84dbd5b72a6804b9b89eeeae183db20a9e35",
+        "modelXmlSha256": "636c547fd4d784d81be1be7bafc6376396aae60fa8e91664566ddc562f993f2c",
+        "modelBinSha256": "0700711ab6d1a738cc16fafda2b040de8e9e0cc8b13430ee3ddd6abbe8c81969"
+      },
+      "a2": [
+        {
+          "sameBytes": true,
+          "sha256": "2eb0e9a4a123cc056fa5cf00e4e1304eeef579c259221a898a364e03dc449db3"
+        }
+      ],
+      "a1": [
+        {
+          "ok": true,
+          "reason": null,
+          "pointsInCrop": [
+            [
+              0.4527656137943268,
+              0.3288913369178772
+            ],
+            [
+              0.8061987161636353,
+              0.5154868960380554
+            ],
+            [
+              0.5879027247428894,
+              0.4344942271709442
+            ],
+            [
+              0.22631292045116425,
+              0.5982070565223694
+            ],
+            [
+              0.541161060333252,
+              0.7690777778625488
+            ]
+          ],
+          "metrics": {
+            "zoneHeightOverBoxHeight": 0.8902139776529262,
+            "freeFractionBelowZoneInBox": 0.02636425090642646,
+            "interocularPx": 44.038126248079756,
+            "interocularOverBoxWidth": 0.3971464949445985
+          }
+        }
+      ],
+      "a3": [
+        [
+          {
+            "name": "1 eyes with landmarks",
+            "expected": "occupied",
+            "got": "occupied",
+            "applicable": true,
+            "pass": true
+          },
+          {
+            "name": "2 mouth with landmarks",
+            "expected": "occupied",
+            "got": "occupied",
+            "applicable": true,
+            "pass": true
+          },
+          {
+            "name": "3 below the zone, inside the box, with landmarks",
+            "expected": "free-certified",
+            "got": "free-certified",
+            "applicable": true,
+            "pass": true
+          },
+          {
+            "name": "4 eyes without landmarks",
+            "expected": "occupied",
+            "got": "occupied",
+            "applicable": true,
+            "pass": true
+          },
+          {
+            "name": "5 below the zone without landmarks",
+            "expected": "occupied",
+            "got": "occupied",
+            "applicable": true,
+            "pass": true
+          },
+          {
+            "name": "6 tampered landmark evidence is never free-certified",
+            "expected": "not free-certified",
+            "got": "occupied",
+            "applicable": true,
+            "pass": true
+          }
+        ]
+      ],
+      "a4": {
+        "applicable": true,
+        "zonePx": [
+          550.1113508411408,
+          174.95997765194042,
+          624.5729963589018,
+          241.98199752333383
+        ],
+        "boxPx": [
+          547.1082258224487,
+          168.67460310459137,
+          625.075192451477,
+          244.3605011701584
+        ],
+        "cases": [
+          {
+            "name": "i ink over the eyes",
+            "applicable": true,
+            "ink": {
+              "x": 548,
+              "y": 188,
+              "w": 96,
+              "h": 24
+            },
+            "measurement": "completed",
+            "landmarkVeto": "ran",
+            "codes": [
+              "CAPTION_PLACEMENT_MISMATCH",
+              "FACE_PIXEL_CHECK_UNAVAILABLE",
+              "SUBTITLE_FACE_OVERLAP_IN_PIXELS",
+              "CAPTION_PLACEMENT_MISMATCH",
+              "SUBTITLE_FACE_OVERLAP_IN_PIXELS",
+              "CAPTION_PLACEMENT_MISMATCH",
+              "SUBTITLE_FACE_OVERLAP_IN_PIXELS"
+            ],
+            "overlapped": true,
+            "expectOverlap": true,
+            "withoutVetoCodes": [
+              "CAPTION_PLACEMENT_MISMATCH",
+              "FACE_PIXEL_CHECK_UNAVAILABLE",
+              "CAPTION_PLACEMENT_MISMATCH",
+              "CAPTION_PLACEMENT_MISMATCH"
+            ],
+            "withoutVetoLandmarkVeto": "unavailable",
+            "pass": true
+          },
+          {
+            "name": "ii ink over the mouth",
+            "applicable": true,
+            "ink": {
+              "x": 529,
+              "y": 208,
+              "w": 96,
+              "h": 24
+            },
+            "measurement": "completed",
+            "landmarkVeto": "ran",
+            "codes": [
+              "CAPTION_PLACEMENT_MISMATCH",
+              "FACE_PIXEL_CHECK_UNAVAILABLE",
+              "SUBTITLE_FACE_OVERLAP_IN_PIXELS",
+              "CAPTION_PLACEMENT_MISMATCH",
+              "SUBTITLE_FACE_OVERLAP_IN_PIXELS",
+              "CAPTION_PLACEMENT_MISMATCH",
+              "SUBTITLE_FACE_OVERLAP_IN_PIXELS"
+            ],
+            "overlapped": true,
+            "expectOverlap": true,
+            "withoutVetoCodes": [
+              "CAPTION_PLACEMENT_MISMATCH",
+              "FACE_PIXEL_CHECK_UNAVAILABLE",
+              "CAPTION_PLACEMENT_MISMATCH",
+              "CAPTION_PLACEMENT_MISMATCH"
+            ],
+            "withoutVetoLandmarkVeto": "unavailable",
+            "pass": true
+          },
+          {
+            "name": "iii ink below the zone, inside the box",
+            "applicable": false,
+            "reason": "the box leaves 0 px below the zone",
+            "pass": true
+          },
+          {
+            "name": "iv ink outside the box",
+            "applicable": true,
+            "ink": {
+              "x": 427,
+              "y": 195,
+              "w": 96,
+              "h": 24
+            },
+            "measurement": "completed",
+            "landmarkVeto": "ran",
+            "codes": [
+              "CAPTION_PLACEMENT_MISMATCH",
+              "FACE_PIXEL_CHECK_UNAVAILABLE",
+              "CAPTION_PLACEMENT_MISMATCH",
+              "CAPTION_PLACEMENT_MISMATCH"
+            ],
+            "overlapped": false,
+            "expectOverlap": false,
+            "withoutVetoCodes": [
+              "CAPTION_PLACEMENT_MISMATCH",
+              "FACE_PIXEL_CHECK_UNAVAILABLE",
+              "CAPTION_PLACEMENT_MISMATCH",
+              "CAPTION_PLACEMENT_MISMATCH"
+            ],
+            "withoutVetoLandmarkVeto": "unavailable",
+            "pass": true
+          }
+        ]
+      }
+    }
+  ],
+  "failures": [
+    "1580caef8efed517: A4 [{\"name\":\"iii ink below the zone, inside the box\",\"applicable\":true,\"ink\":{\"x\":429,\"y\":167,\"w\":59,\"h\":8},\"measurement\":\"completed\",\"landmarkVeto\":\"ran\",\"codes\":[\"CAPTION_PLACEMENT_MISMATCH\",\"FACE_PIXEL_CHECK_UNAVAILABLE\",\"SUBTITLE_FACE_OVERLAP_IN_PIXELS\",\"CAPTION_PLACEMENT_MISMATCH\",\"SUBTITLE_FACE_OVERLAP_IN_PIXELS\",\"CAPTION_PLACEMENT_MISMATCH\",\"SUBTITLE_FACE_OVERLAP_IN_PIXELS\"],\"overlapped\":true,\"expectOverlap\":false,\"withoutVetoCodes\":[\"CAPTION_PLACEMENT_MISMATCH\",\"FACE_PIXEL_CHECK_UNAVAILABLE\",\"CAPTION_PLACEMENT_MISMATCH\",\"CAPTION_PLACEMENT_MISMATCH\"],\"withoutVetoLandmarkVeto\":\"unavailable\",\"pass\":false}]"
+  ]
+}
