@@ -2319,7 +2319,7 @@
         },
         {
           "kind": "owner-acceptance",
-          "text": "O proprietário aprovou a versão legendada para revisão. Os MP4s nativos reexportados têm hashes próprios e seguem para revisão."
+          "text": "Em 24/12/2026 o proprietário assistiu e aprovou editorialmente os dois MP4s nativos legendados da rodada apollo-w70-caption-d18a75 (vertical SHA-256 ebe44e9a4ead4ea455a287a2076cdef7b3d0b01a738c813b89ac5e6bc52b5d1a, horizontal SHA-256 ae92ca0b4d5c9a58669fac491abf8d42b6d6b1742dbb9c725cdf328dd13a0956). O aceite da wave continua dependente da implantação na DigitalOcean."
         }
       ],
       "evidence": [

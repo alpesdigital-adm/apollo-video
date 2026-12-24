@@ -2,7 +2,7 @@
 
 Atualizado: 2026-10-21. Evidência-base: `04c4e01f4af3bf28578d3f096d1cca39d5a9f4d2`.
 
-Snapshot JSON SHA256: `1ad0d228d05e0eb15258732db6669fab89f74aaabe737040d3a70c77a721aa1a` (somente project-status.json; TODO verificado separadamente).
+Snapshot JSON SHA256: `addf9b001e0ad6346bf83e74de513b211a08c6ef34f2860644fd0483e2a1a923` (somente project-status.json; TODO verificado separadamente).
 
 TODO auditado: **380/1259** caixas marcadas como concluídas no histórico. Isso não afirma implantação ou aceite atuais.
 
