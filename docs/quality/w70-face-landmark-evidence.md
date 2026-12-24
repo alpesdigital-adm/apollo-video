@@ -108,7 +108,8 @@ evidência **irmã**, ligada ao quadro e à caixa que a originaram:
 Unidade: decodificador, plausibilidade, zona, selo/fluxo (cada motivo de não confiança), geometria `landmark-zones` (queixo livre, olhos e boca
 ocupados, sem landmark = ocupado, caixa e landmark discordando), integração com o planejador/validador, certificação final e crítico de pixels.
 Integração: ponte + OpenVINO reais sobre uma foto CC BY do corpus de calibração (se o modelo existir localmente; senão `KNOWN_UNRUN` com motivo,
-como na W67). Medição: só depois do commit do pré-registro.
+como na W67): `tests/v2/face-landmarks.integration.mjs` (declarada em `KNOWN_UNRUN_SUITES`; liga por variáveis `APOLLO_W70_*`). Medição: só depois do
+commit do pré-registro.
 
 ## 8. Fora do escopo desta fatia (declarado)
 
