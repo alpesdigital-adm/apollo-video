@@ -81,3 +81,21 @@ anotação humana de olhos e boca em um conjunto novo de fotos com direitos clar
 tamanho e pose, separados do corpus de calibração e do holdout W62). Opções: (1) o proprietário anota; (2) licenciar um conjunto público
 anotado (p.ex. com licença compatível) e conferir a licença; (3) ficar só com os controles mecânicos desta fatia e manter a capacidade
 desligada no produto. Recomendação: (3) agora, (1) ou (2) antes de ligar `faceLandmarkClearance` no export final.
+
+## 9. Adendo 1 (24/12/2026, ainda antes de qualquer medição; nenhuma foto do corpus passou pelo modelo de landmarks)
+
+Escrevendo o executor (`tests/v2/face-landmarks.integration.mjs`) encontrei três pontos em que o texto acima era mais vago do que o código
+precisa. Fixo-os aqui, antes de medir, sem mudar nenhum limiar:
+
+1. **Leitura V9 da população (§2).** A detecção vem do oráculo de pixels da W67 (`OpenvinoPixelOracle`, leitura `v9`), cujo decoder usa piso de
+   score **0,5**, não 0,20. A população primária é, portanto: leituras V9 do oráculo (score ≥ 0,5 do decoder dele), não `clipped`, com IoU ≥ 0,50
+   com a caixa humana. O 0,20 de §2 fica sem efeito para este executor.
+2. **Tinta de A4.** Altura = `round(0,045 × altura do canvas)` (24 px em 960×540), largura = 4 × altura, bloco branco com contorno preto de 3 px,
+   nos quadros 100–129 de um MP4 de 10 s a 30 fps (libx264, ultrafast, crf 12) feito da foto escalada à altura do canvas 960×540 e centrada.
+   Os centros dos olhos e da boca vêm da própria execução do veto sobre o quadro decodificado do vídeo de controle. "Abaixo da zona" = faixa a
+   partir de 2 px abaixo da zona até a base da caixa (se tiver ≥ 4 px); "fora da caixa" = bloco à esquerda da caixa.
+3. **Independência do veto em A4.** As caixas que o veto usa em A4 são as caixas V9 da população mapeadas ao canvas (não há segunda detecção
+   independente no executor). A4 portanto prova o caminho crítico → veto → zona → veredito de pixels, **não** a detecção de rosto nem a exatidão
+   dos landmarks. A4 também confere que, sem `landmarkVeto`, o crítico continua devolvendo `FACE_PIXEL_CHECK_UNAVAILABLE` e `landmarkVeto: 'unavailable'`.
+
+Resultados vão para `docs/quality/w70-face-landmark-results-v1.md`, com falhas incluídas.
