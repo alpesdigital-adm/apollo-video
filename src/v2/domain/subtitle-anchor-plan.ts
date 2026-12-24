@@ -112,6 +112,11 @@ export interface SubtitleAnchorPolicyV1 {
   /** Only v3 can measure outside the observed face when the expanded margin fills the available bands. */
   faceMarginFallback?: 'observed-box'
   /**
+   * W70. Inside a face box, certify a band that avoids the protected zone of the eyes, nose and mouth, and only where a landmark
+   * for that very sample exists (otherwise the box-only answer stands). Off unless named; v3 only.
+   */
+  faceLandmarkClearance?: 'landmark-zones'
+  /**
    * What to do when every band is blocked. Never "draw it anyway".
    * - `suppress-cue`: the cue is not drawn and the reason is a HARD issue (the render cannot be approved);
    * - `omit-and-list` (W65b, `subtitle-anchor-plan/v3` only): the cue is not drawn and the reason is a WARNING that lists it as
