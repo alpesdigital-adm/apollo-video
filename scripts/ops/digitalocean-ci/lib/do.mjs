@@ -29,11 +29,19 @@ function brainCredential() {
 export async function doToken() {
   if (cachedToken) return cachedToken
   if (process.env.DIGITALOCEAN_TOKEN) return (cachedToken = process.env.DIGITALOCEAN_TOKEN)
-  const r = await fetch('https://brain.alpesd.com.br/memory/3800', { headers: { Authorization: `Bearer ${brainCredential()}` } })
-  if (!r.ok) throw new Error(`Brain memory read failed: HTTP ${r.status}`)
-  const m = (await r.text()).match(/dop_v1_[0-9a-f]{64}/)
-  if (!m) throw new Error('DigitalOcean token not present in Brain memory #3800')
-  return (cachedToken = m[0])
+  // Brain memories that hold a DigitalOcean API token, tried in order; the first one the API accepts wins (a rotated token is skipped).
+  const ids = (process.env.BRAIN_DO_MEMORY_IDS ?? '3800,3407').split(',').map((s) => s.trim()).filter(Boolean)
+  const problems = []
+  for (const id of ids) {
+    const r = await fetch(`https://brain.alpesd.com.br/memory/${id}`, { headers: { Authorization: `Bearer ${brainCredential()}` } })
+    if (!r.ok) { problems.push(`#${id}: HTTP ${r.status}`); continue }
+    const m = (await r.text()).match(/dop_v1_[0-9a-f]{64}/)
+    if (!m) { problems.push(`#${id}: no token`); continue }
+    const probe = await fetch('https://api.digitalocean.com/v2/account', { headers: { Authorization: `Bearer ${m[0]}` } })
+    if (probe.ok) return (cachedToken = m[0])
+    problems.push(`#${id}: rejected by DigitalOcean (HTTP ${probe.status})`)
+  }
+  throw new Error(`no valid DigitalOcean token in the Brain (${problems.join('; ')})`)
 }
 export async function api(method, path, body) {
   const token = await doToken()

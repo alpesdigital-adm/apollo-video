@@ -5,7 +5,7 @@ import { log, sleep } from './do.mjs'
 /** Start `command` as `user` in its own session. Returns the pid (also written to <dir>/<id>.pid; exit code goes to <dir>/<id>.rc). */
 export function launchDetached(ssh, { id, command, user = 'apollo', dir = '/opt/apollo/ci-logs' }) {
   const inner = `${command}; echo \\$? > ${dir}/${id}.rc`
-  const script = `mkdir -p ${dir} && cd ${dir} && rm -f ${id}.rc && setsid nohup bash -c "${inner.replace(/"/g, '\\"')}" > ${dir}/${id}.stdout 2>&1 < /dev/null & echo $! > ${dir}/${id}.pid; sleep 1; cat ${dir}/${id}.pid`
+  const script = `mkdir -p ${dir}; cd ${dir}; rm -f ${id}.rc; setsid nohup bash -c "${inner.replace(/"/g, '\\"')}" > ${dir}/${id}.stdout 2>&1 < /dev/null & echo $! > ${dir}/${id}.pid; sleep 1; cat ${dir}/${id}.pid`
   const wrapped = user === 'root' ? `bash -c '${script.replace(/'/g, "'\\''")}'` : `runuser -l ${user} -c '${script.replace(/'/g, "'\\''")}'`
   const r = ssh.run(wrapped); if (r.code !== 0) throw new Error(`launch of ${id} failed: ${r.stderr}`)
   return r.stdout.trim().split('\n').pop()

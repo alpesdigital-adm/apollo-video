@@ -2,7 +2,7 @@
 // Builds (or refreshes) the `apollo-ci-runner-YYYYMMDD` snapshot on a disposable droplet, from the owner's machine.
 //
 //   node ci-snapshot.mjs build    [--base-snapshot <id>] [--warm-sha <sha|branch>] [--name apollo-ci-runner-YYYYMMDD] [--budget-min 240]
-//   (build also accepts --no-finalize: stop after provisioning/warm run and keep the droplet)
+//   (build also accepts --droplet <id> to continue on a droplet an earlier build left, and --no-finalize: stop after provisioning/warm run and keep the droplet)
 //   node ci-snapshot.mjs finalize --droplet <id> [--name ...]     # prepare + power off + snapshot + destroy a droplet left by a failed build
 //
 // build: create the droplet (Ubuntu 24.04 by default; --base-snapshot starts from an earlier apollo-ci-runner snapshot to refresh it),
@@ -38,11 +38,12 @@ async function remoteSh(id, command, user, deadlineMin) {
 try {
   const price = Number(await priceHourly(size))
   if (mode === 'build') {
-    const busy = await activeCiDroplets(); if (busy.length) throw new Error(`one droplet at a time: ${busy.map((d) => `${d.name}(${d.id})`).join(', ')} already carries the tag ${DEFAULTS.tag}`)
+    const reuse = opt('droplet')
+    const busy = (await activeCiDroplets()).filter((d) => String(d.id) !== String(reuse)); if (busy.length) throw new Error(`one droplet at a time: ${busy.map((d) => `${d.name}(${d.id})`).join(', ')} already carries the tag ${DEFAULTS.tag}`)
     const ip = await myIp(); log(`firewall: ${JSON.stringify(await ensureTagAndFirewall(ip))} (SSH only from ${ip}/32)`)
     const base = opt('base-snapshot') ? Number((await findSnapshot({ id: opt('base-snapshot') })).id) : DEFAULTS.baseImage
-    droplet = await createDroplet({ name: `apollo-ci-build-${today}-${Date.now().toString(36)}`, region, size, image: base, tag: DEFAULTS.tag })
-    log(`droplet ${droplet.id} requested from ${base}`)
+    if (reuse) { droplet = (await api('GET', `/v2/droplets/${reuse}`)).json.droplet; log(`reusing droplet ${droplet.id} (${droplet.name})`) }
+    else { droplet = await createDroplet({ name: `apollo-ci-build-${today}-${Date.now().toString(36)}`, region, size, image: base, tag: DEFAULTS.tag }); log(`droplet ${droplet.id} requested from ${base}`) }
     const active = await waitActive(droplet.id); droplet = active.droplet; ssh = sshContext(active.ip)
     log(`active at ${active.ip}; ssh ${(await waitSsh(ssh)).toFixed(0)}s`)
     // The build droplet is a clean Ubuntu: wait for cloud-init and the first-boot apt before touching packages.

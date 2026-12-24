@@ -7,7 +7,7 @@
 #   python3-venv, the pgvector service image, the workflow executor's YAML parser, and the OpenVINO/OpenCV/NumPy pins (no models).
 # It writes no secret and keeps no repository: the CI clones the SHA it is asked to run.
 #
-#   ci-provision.sh [phase ...]     phases: base node chrome docker tools openvino      (default: all, in that order)
+#   ci-provision.sh [phase ...]     phases: base node chrome dockerce docker tools openvino      (default: all, in that order)
 #
 # Expects ./provision.sh (from scripts/ops/digitalocean-test-env/) next to this file, or APOLLO_PROVISION_SH pointing at it.
 set -euo pipefail
@@ -30,10 +30,18 @@ phase_base() {
   bash "$PROVISION" system
   # What the workflow steps `apt-get install` themselves is installed now so those steps are a no-op (`apt-get update` still runs).
   apt-get install -y -qq --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-por postgresql-client \
-    build-essential python3 python3-venv python3-pip ffmpeg fonts-liberation curl jq git xz-utils unzip iproute2 psmisc
+    build-essential python3 python-is-python3 python3-venv python3-pip ffmpeg fonts-liberation curl jq git xz-utils unzip iproute2 psmisc
   # sudo resets the environment; the workflow's `sudo apt-get install -y` must stay non-interactive, as on the GitHub image.
   printf 'Defaults env_keep += "DEBIAN_FRONTEND NEEDRESTART_MODE"\n' > /etc/sudoers.d/91-apollo-env && chmod 0440 /etc/sudoers.d/91-apollo-env
   mkdir -p /etc/needrestart/conf.d && printf '$nrconf{restart} = '"'"'a'"'"';\n' > /etc/needrestart/conf.d/90-apollo.conf
+  # The GitHub runner user is uid 1001 ('runner'); the app image's 'node' user is uid 1000. tests/v2/deploy-real-docker.e2e.mjs relies on the
+  # two being different (a container uid-1000 process must NOT own the runner's latch file, so the sticky bit stops it deleting it).
+  if [ "$(id -u apollo)" = 1000 ]; then
+    log 'base: moving the apollo user to uid/gid 1001 (the GitHub runner uid) so it does not equal the uid 1000 of the app image user'
+    groupmod -g 1001 apollo && usermod -u 1001 -g 1001 apollo
+    # Not / : /var/lib/docker holds image layers whose uid 1000 files belong to the containers, not to this user.
+    find /home /opt /usr/local /var/tmp /tmp /var/mail /etc/sudoers.d \( -uid 1000 -o -gid 1000 \) -exec chown -h 1001:1001 {} + 2>/dev/null || true
+  fi
   mkdir -p "$APOLLO_ROOT/ci" "$APOLLO_ROOT/ci-logs" "$APOLLO_ROOT/ci-work"
   chown -R apollo:apollo "$APOLLO_ROOT/ci" "$APOLLO_ROOT/ci-logs" "$APOLLO_ROOT/ci-work"
 }
@@ -67,6 +75,25 @@ phase_chrome() {
   rm -f /etc/apt/sources.list.d/google-chrome.list /etc/apt/sources.list.d/google-chrome.sources 2>/dev/null || true
 }
 
+phase_dockerce() {
+  # Ubuntu's docker.io is 29.x, whose CLI prints "error: no such object" where tests/v2/deploy-real-docker.e2e.mjs expects the 28.x "No such object".
+  # The GitHub ubuntu-24.04 image runs Docker 28.x, so Docker CE 28.5.2 (the last 28.x) is pinned. Images/volumes in /var/lib/docker are kept.
+  local want='5:28.5.2-1~ubuntu.24.04~noble'
+  if dpkg -s docker-ce 2>/dev/null | grep -q "^Version: $want"; then log "dockerce: docker-ce $want already installed"; return; fi
+  log "dockerce: replacing Ubuntu docker.io with Docker CE $want (Docker's own apt repository)"
+  install -m 0755 -d /etc/apt/keyrings
+  curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc && chmod a+r /etc/apt/keyrings/docker.asc
+  echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" > /etc/apt/sources.list.d/docker.list
+  apt-get update -qq
+  systemctl stop docker docker.socket containerd 2>/dev/null || true
+  apt-get remove -y -qq docker.io docker-compose-v2 containerd runc >/dev/null 2>&1 || true
+  apt-get install -y -qq docker-ce="$want" docker-ce-cli="$want" containerd.io docker-buildx-plugin docker-compose-plugin="2.40.3-1~ubuntu.24.04~noble"
+  apt-mark hold docker-ce docker-ce-cli >/dev/null
+  # No later apt run may pull a different Docker: drop the repository from the snapshot's apt sources after the install.
+  rm -f /etc/apt/sources.list.d/docker.list
+  systemctl enable --now docker; docker version --format 'client {{.Client.Version}} server {{.Server.Version}}'; docker compose version --short
+}
+
 phase_docker() {
   log "docker: engine enabled, service image $PG_IMAGE pre-pulled (no container is left running)"
   systemctl enable --now docker
@@ -94,7 +121,7 @@ phase_openvino() {
 }
 
 main() {
-  local phases=("$@"); [ "${#phases[@]}" -gt 0 ] || phases=(base node chrome docker tools openvino)
+  local phases=("$@"); [ "${#phases[@]}" -gt 0 ] || phases=(base node chrome dockerce docker tools openvino)
   for phase in "${phases[@]}"; do "phase_$phase"; done
   log 'done'
 }
