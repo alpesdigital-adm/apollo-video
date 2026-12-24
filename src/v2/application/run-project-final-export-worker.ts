@@ -350,7 +350,7 @@ export function runNextProjectFinalExportOperationService(dependencies: {
           `Final export has ${hardCaptionIssues.length} caption(s) that could not be placed (${[...new Set(hardCaptionIssues.map((issue) => issue.code))].join(', ')}); review is required`)
       }
       // Everything about the plan that does not need pixels. `completed` with no issues stands for "the delivered pixels agree".
-      const preflight = certifyFinalCaptions({ plan: placementPlan, pixelCheck: { measurement: 'completed', issues: [] }, layoutOmitted: captionOverflows })
+      const preflight = certifyFinalCaptions({ plan: placementPlan, pixelCheck: { measurement: 'completed', issues: [], landmarkVetoRan: true }, layoutOmitted: captionOverflows })
       if (!preflight.admissible) {
         throw new DomainError('INVALID_RENDER_INPUT', `Final export captions are not certified (${preflight.failures.slice(0, 3).join('; ')})`)
       }
@@ -428,6 +428,7 @@ export function runNextProjectFinalExportOperationService(dependencies: {
           pixelCheck = Object.freeze({
             measurement: verification.measurement === 'completed' ? 'completed' as const : 'failed' as const,
             issues: verification.issues,
+            landmarkVetoRan: verification.landmarkVeto === 'ran',
           })
         } catch (error) {
           if (abortController.signal.aborted) throw error
