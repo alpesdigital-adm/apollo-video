@@ -4,13 +4,13 @@ import { createHash } from 'node:crypto'
 import test from 'node:test'
 
 const readJson = (relativePath) => JSON.parse(readFileSync(new URL(`../../${relativePath}`, import.meta.url), 'utf8'))
-const patched = '16.4.2'
-const forkVersion = '16.3.6-apollo.2'
-const forkTarball = 'tools/vendor/next-eslint-plugin-next-16.3.6-apollo.2.tgz'
+const patched = '16.5.3'
+const forkVersion = '16.3.6-apollo.3'
+const forkTarball = 'tools/vendor/next-eslint-plugin-next-16.3.6-apollo.3.tgz'
 // Current audit findings GHSA-3w37-wq28-93x7 and GHSA-4jqv-mc3x-m676,
 // GHSA-39w2-rjm5-chcv, GHSA-f87g-xv8r-7p7x, GHSA-mcj8-r9mp-w47p,
 // GHSA-cjq9-62q9-8jv4 report 16.3.x through 16.3.7 as affected. This checks
-// the 16.3 advisory range and the exact 16.4.2 pin, not exploitation or
+// the 16.3 advisory range and the exact 16.5.3 pin, not exploitation or
 // arbitrary historical Next versions. GHSA-2464-fhr4-w9xw, GHSA-673q-mjm6-r5xr
 // and GHSA-p3m5-59mp-jv5r report 16.0.0 through 16.4.0 as affected. The vendor
 // fork is versioned apart.
