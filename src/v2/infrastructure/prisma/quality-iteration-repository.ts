@@ -23,7 +23,7 @@ import {
   resolveQualityReferenceDataset,
 } from '../../application/run-quality-iteration.ts'
 import { stableSerialize } from '../../application/version-hash.ts'
-import { evaluateAssetUse } from '../../domain/asset-rights.ts'
+import { evaluateAssetUse, UNDETERMINED_LOCALE } from '../../domain/asset-rights.ts'
 import { DomainError } from '../../domain/errors.ts'
 import {
   resolveStrategicRubric,
@@ -39,6 +39,7 @@ import { getV2PostgresClient } from '../prisma-postgres/client.ts'
 import { externalActorAuditData, hydrateExternalActorAudit } from './external-actor-audit.ts'
 import { requireCriticOutputConsumption } from './critic-output-consumption.ts'
 import { hydrateProxyReview } from './proxy-review-repository.ts'
+import { reconcileAfterConflict } from './idempotency-record-persistence.ts'
 
 type StoredQualityIteration = Prisma.V2QualityIterationGetPayload<{
   include: { assetSelections: true }
@@ -590,12 +591,11 @@ export class PrismaQualityIterationRepository implements QualityIterationReposit
     if (
       !project.currentVersion ||
       !project.objective ||
-      !project.locale ||
       selectionRows.length !== input.assetSelectionIds.length
     ) {
       throw new DomainError(
         'PRECONDITION_REQUIRED',
-        'Quality iteration requires current version, objective, locale and exact evidence',
+        'Quality iteration requires current version, objective and exact evidence',
       )
     }
     // The iteration scores the output of the Version the review was about. The persisted consumption reader admits that exact
@@ -634,7 +634,7 @@ export class PrismaQualityIterationRepository implements QualityIterationReposit
       objective: project.objective,
       format: consumption.formatId,
       outputConsumption: Object.freeze({ sealHash: consumption.sealHash, seal: consumption.seal }),
-      locale: project.locale,
+      locale: project.locale ?? UNDETERMINED_LOCALE,
       proxyReview: hydrateProxyReview(proxyRow),
       assetSelections: Object.freeze(selectionRows.map(hydrateAssetSelection)),
       currentRightsByArtifact,
@@ -718,7 +718,6 @@ export class PrismaQualityIterationRepository implements QualityIterationReposit
         ])
         if (
           !project?.currentVersion ||
-          !project.locale ||
           project.currentVersion.id !== iteration.projectVersionId ||
           project.currentVersion.baseHash !== iteration.projectVersionHash
         ) {
@@ -762,7 +761,7 @@ export class PrismaQualityIterationRepository implements QualityIterationReposit
           const use = evaluateAssetUse(snapshot, {
             workspaceId: iteration.workspaceId,
             use: 'rendering',
-            locale: project.locale,
+            locale: project.locale ?? UNDETERMINED_LOCALE,
           }, new Date(iteration.createdAt))
           if (
             !artifact ||
@@ -851,13 +850,16 @@ export class PrismaQualityIterationRepository implements QualityIterationReposit
       if (isPrismaCode(error, 'P2034') && serializationAttempt < 3) {
         return this.persist(iteration, authenticationAudit, serializationAttempt + 1)
       }
-      if (isPrismaCode(error, 'P2002')) {
-        const replay = await this.findIdempotent({
-          workspaceId: iteration.workspaceId,
-          projectId: iteration.projectId,
-          idempotencyKey: iteration.idempotencyKey,
-          actorContextHash: authenticationAudit.contextHash,
-        })
+      if (isPrismaCode(error, 'P2002') || isPrismaCode(error, 'P2034')) {
+        const replay = await reconcileAfterConflict(
+          error,
+          () => this.findIdempotent({
+            workspaceId: iteration.workspaceId,
+            projectId: iteration.projectId,
+            idempotencyKey: iteration.idempotencyKey,
+            actorContextHash: authenticationAudit.contextHash,
+          }),
+        )
         if (replay) {
           if (replay.requestFingerprint !== iteration.requestFingerprint) {
             throw new DomainError(

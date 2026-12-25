@@ -483,6 +483,10 @@ export function createFoundationAgentToolSafety(
       impact: 'bounded', confirmation: 'none',
       reason: 'Creates one project-scoped EditCommand and immutable Policy Snapshot from an exact base version; rendering stays blocked until a new DirectorRun.',
     },
+    'apollo.projects.editorial-request.revise': {
+      impact: 'bounded', confirmation: 'none',
+      reason: 'Creates one project-scoped EditCommand and immutable Brief Snapshot from an exact base version, with at most one interpreter call for the briefing; rendering stays blocked until a new DirectorRun.',
+    },
     'apollo.projects.proof-integrity-runs.create': {
       impact: 'bounded', confirmation: 'none',
       reason: 'Evaluates existing ProofNeed, recipe, evidence and current authorization hashes, persists an immutable fail-closed decision and starts no provider, render or media materialization work.',
@@ -494,6 +498,10 @@ export function createFoundationAgentToolSafety(
     'apollo.batches.create': {
       impact: 'bounded', confirmation: 'none',
       reason: 'Creates one explicit bounded item matrix from existing approved workspace artifacts without starting provider work.',
+    },
+    'apollo.batches.editorial-request.revise': {
+      impact: 'bounded', confirmation: 'none',
+      reason: 'Stores one append-only revision of the request of a production batch from the hash of the request it replaces, with at most one interpreter call for the briefing; the batch document is untouched, and the batch stays blocked from generating while a question is open.',
     },
     'apollo.batches.script-alignments.create': {
       impact: 'bounded', confirmation: 'none',
@@ -546,6 +554,10 @@ export function createFoundationAgentToolSafety(
     'apollo.projects.commands.apply': {
       impact: 'bounded', confirmation: 'none',
       reason: 'Creates one reversible immutable project version against an exact base version and edit-plan hash.',
+    },
+    'apollo.projects.speech-removals.confirm': {
+      impact: 'bounded', confirmation: 'human-approval',
+      reason: 'Cuts the stretches of speech about one subject the owner was shown, from the rule the Apollo itself proposed for that subject, only after explicit approval; the cut is a reversible immutable version.',
     },
     'apollo.projects.director-runs.enqueue': {
       impact: 'bounded', confirmation: 'none',

@@ -1,3 +1,4 @@
+import { UNDETERMINED_LOCALE } from '../../domain/asset-rights.ts'
 import { randomUUID } from 'node:crypto'
 
 import {
@@ -39,6 +40,7 @@ import {
   persistOperationStatusEvents,
   PrismaPublicOperationRepository,
 } from './public-operation-repository.ts'
+import { reconcileAfterConflict } from './idempotency-record-persistence.ts'
 
 type WorkflowWithStages = V2LongFormIndexWorkflow & {
   stages: V2LongFormIndexStageCheckpoint[]
@@ -944,13 +946,16 @@ implements LongFormIndexWorkflowRepository {
         isPrismaCode(error, 'P2002') ||
         isPrismaCode(error, 'P2034')
       ) {
-        const replay = await this.findReplay({
-          workspaceId: input.workflow.workspaceId,
-          projectId: input.workflow.projectId,
-          createdByClientId: input.workflow.createdByClientId,
-          actorContextHash: audit.contextHash,
-          idempotencyKey: input.idempotencyKey,
-        })
+        const replay = await reconcileAfterConflict(
+          error,
+          () => this.findReplay({
+            workspaceId: input.workflow.workspaceId,
+            projectId: input.workflow.projectId,
+            createdByClientId: input.workflow.createdByClientId,
+            actorContextHash: audit.contextHash,
+            idempotencyKey: input.idempotencyKey,
+          }),
+        )
         if (replay) {
           if (
             replay.requestFingerprint !== input.requestFingerprint
@@ -1116,7 +1121,7 @@ implements LongFormIndexWorkflowRepository {
       }),
     ])
     if (!artifact || !manifest || !project) return null
-    const language = project.locale ?? 'pt-BR'
+    const language = project.locale ?? UNDETERMINED_LOCALE
     assertTranscriptRights(
       artifact.currentRightsSnapshot,
       workflow.workspaceId,
@@ -1305,7 +1310,7 @@ implements LongFormIndexWorkflowRepository {
           assertTranscriptRights(
             artifact.currentRightsSnapshot,
             input.workspaceId,
-            project.locale ?? 'pt-BR',
+            project.locale ?? UNDETERMINED_LOCALE,
             now,
           )
           if (replay) {
@@ -1349,16 +1354,19 @@ implements LongFormIndexWorkflowRepository {
       if (isPrismaCode(error, 'P2034') && attempt < 3) {
         return this.persistTranscriptWithLease(input, attempt + 1)
       }
-      if (isPrismaCode(error, 'P2002')) {
-        const replay = await this.findTranscriptStageReplay({
-          workspaceId: input.workspaceId,
-          projectId: input.projectId,
-          sourceArtifactId: input.sourceArtifactId,
-          sourceManifestId: input.sourceManifestId,
-          provider: transcript.provider,
-          model: transcript.model,
-          providerVersion: input.providerVersion,
-        })
+      if (isPrismaCode(error, 'P2002') || isPrismaCode(error, 'P2034')) {
+        const replay = await reconcileAfterConflict(
+          error,
+          () => this.findTranscriptStageReplay({
+            workspaceId: input.workspaceId,
+            projectId: input.projectId,
+            sourceArtifactId: input.sourceArtifactId,
+            sourceManifestId: input.sourceManifestId,
+            provider: transcript.provider,
+            model: transcript.model,
+            providerVersion: input.providerVersion,
+          }),
+        )
         if (
           replay?.transcript.transcriptHash ===
           transcript.transcriptHash

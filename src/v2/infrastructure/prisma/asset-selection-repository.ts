@@ -17,9 +17,11 @@ import {
   type AssetCandidateRightsEvidence,
 } from '../../domain/asset-selection.ts'
 import { calculateCanonicalHash, stableSerialize } from '../../domain/canonical-hash.ts'
+import { UNDETERMINED_LOCALE } from '../../domain/asset-rights.ts'
 import { DomainError } from '../../domain/errors.ts'
 import { getV2PostgresClient } from '../prisma-postgres/client.ts'
 import { externalActorAuditData, hydrateExternalActorAudit } from './external-actor-audit.ts'
+import { reconcileAfterConflict } from './idempotency-record-persistence.ts'
 
 type StoredSelection = Prisma.V2AssetSelectionGetPayload<Record<string, never>>
 
@@ -179,10 +181,10 @@ export class PrismaAssetSelectionRepository implements AssetSelectionRepository 
       include: { currentVersion: true },
     })
     if (!project) return null
-    if (!project.currentVersion || !project.locale) {
+    if (!project.currentVersion) {
       throw new DomainError(
         'PRECONDITION_REQUIRED',
-        'Asset selection requires a current project version and locale',
+        'Asset selection requires a current project version',
       )
     }
     return Object.freeze({
@@ -190,7 +192,8 @@ export class PrismaAssetSelectionRepository implements AssetSelectionRepository 
       projectId: project.id,
       projectVersionId: project.currentVersion.id,
       projectVersionHash: project.currentVersion.baseHash,
-      locale: project.locale,
+      // A project that states no language is judged under the undetermined locale: a rights snapshot that restricts locales does not allow it.
+      locale: project.locale ?? UNDETERMINED_LOCALE,
     })
   }
 
@@ -351,13 +354,16 @@ export class PrismaAssetSelectionRepository implements AssetSelectionRepository 
       if (isPrismaCode(error, 'P2034') && serializationAttempt < 3) {
         return this.persist(selection, authenticationAudit, serializationAttempt + 1)
       }
-      if (isPrismaCode(error, 'P2002')) {
-        const replay = await this.findIdempotent({
-          workspaceId: selection.workspaceId,
-          projectId: selection.projectId,
-          idempotencyKey: selection.idempotencyKey,
-          actorContextHash: authenticationAudit.contextHash,
-        })
+      if (isPrismaCode(error, 'P2002') || isPrismaCode(error, 'P2034')) {
+        const replay = await reconcileAfterConflict(
+          error,
+          () => this.findIdempotent({
+            workspaceId: selection.workspaceId,
+            projectId: selection.projectId,
+            idempotencyKey: selection.idempotencyKey,
+            actorContextHash: authenticationAudit.contextHash,
+          }),
+        )
         if (replay) {
           if (replay.requestFingerprint !== selection.requestFingerprint) {
             throw new DomainError(

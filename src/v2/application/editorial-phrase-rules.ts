@@ -1,40 +1,22 @@
-import { DomainError, assertDomain } from '../domain/errors.ts'
+import type { SpeechRemovalConfirmationRecord } from '../domain/editorial-cut-impact.ts'
+import { assertDomain } from '../domain/errors.ts'
 import type { MediaTranscript, TranscriptWord } from '../domain/media-transcript.ts'
 
-export const RECOVERY_EDITORIAL_EXCLUSION_RULES = Object.freeze([
-  Object.freeze({
-    id: 'date-january-31',
-    label: '31 de janeiro',
-    alternatives: Object.freeze([
-      Object.freeze(['31', 'de', 'janeiro']),
-      Object.freeze(['trinta', 'e', 'um', 'de', 'janeiro']),
-    ]),
-  }),
-  Object.freeze({
-    id: 'date-february-1',
-    label: '1 de fevereiro',
-    alternatives: Object.freeze([
-      Object.freeze(['1', 'de', 'fevereiro']),
-      Object.freeze(['primeiro', 'de', 'fevereiro']),
-    ]),
-  }),
-  Object.freeze({
-    id: 'duration-two-days',
-    label: 'dois dias',
-    alternatives: Object.freeze([
-      Object.freeze(['dois', 'dias']),
-      Object.freeze(['2', 'dias']),
-    ]),
-  }),
-] as const)
-
-export type RecoveryEditorialExclusionRuleId =
-  (typeof RECOVERY_EDITORIAL_EXCLUSION_RULES)[number]['id']
+/**
+ * How a removal Command was confirmed when it confirms a cut the Apollo proposed (see `confirm-speech-removal.ts`): the subject it answers, the means of the
+ * verified human and, for a cut confirmed as passages, the bounds that were cut and whether the person moved them.
+ */
+export type SpeechRemovalConfirmation = SpeechRemovalConfirmationRecord
 
 export interface EditorialPhraseRule {
   id: string
   label: string
   alternatives: readonly (readonly string[])[]
+  /**
+   * Present only on a rule read back from a removal Command that CONFIRMED a proposal. A rule without it came from an explicit Command of the client: a valid cut,
+   * asked for explicitly, that is not the confirmation of any proposal (the id and the words of a proposal can be computed by anyone).
+   */
+  confirmation?: Readonly<SpeechRemovalConfirmation>
 }
 
 export interface SourceTimeRange {
@@ -125,6 +107,39 @@ function mergeRanges(ranges: readonly EditorialExclusionRange[]): readonly Edito
   return Object.freeze(merged.map((range) => Object.freeze(range)))
 }
 
+/**
+ * The words of a text as the editorial cut compares them: split on whitespace, each normalised like a transcript word is
+ * (diacritics, case, punctuation), the ones that normalise to nothing dropped.
+ */
+export function editorialSpeechTokens(text: string): readonly string[] {
+  return Object.freeze(text.split(/\s+/).map(normalizeToken).filter(Boolean))
+}
+
+/**
+ * The ids of the rules whose phrase (any alternative) is spoken in `text`: the same tokens and the same word-for-word comparison
+ * that cut the phrase out of the transcript, applied to a text such as the captions of a plan.
+ */
+export function editorialRulesMatchingSpeech(
+  text: string,
+  rules: readonly Readonly<EditorialPhraseRule>[],
+): readonly string[] {
+  const tokens = editorialSpeechTokens(text)
+  const found: string[] = []
+  for (const rule of rules) {
+    // A rule whose confirmation recorded passages the person chose NOT to cut leaves the subject in the video on purpose, where the person kept it: the text of the
+    // captions cannot tell that stretch from a stretch that should be gone, so it is not judged by the words (the Command records which passages were kept).
+    if (rule.confirmation?.discarded !== undefined && rule.confirmation.discarded.length > 0) continue
+    const present = rule.alternatives.some((phrase) => {
+      for (let start = 0; start + phrase.length <= tokens.length; start += 1) {
+        if (phrase.every((token, offset) => tokens[start + offset] === token)) return true
+      }
+      return false
+    })
+    if (present && !found.includes(rule.id)) found.push(rule.id)
+  }
+  return Object.freeze(found)
+}
+
 export function deriveEditorialExclusions(
   transcript: Readonly<MediaTranscript>,
   rules: readonly Readonly<EditorialPhraseRule>[],
@@ -163,12 +178,6 @@ export function deriveEditorialPhraseMatches(
   return Object.freeze(matches.map((match) => Object.freeze(match)))
 }
 
-export function deriveRecoveryEditorialExclusions(
-  transcript: Readonly<MediaTranscript>,
-): readonly EditorialExclusionRange[] {
-  return deriveEditorialExclusions(transcript, RECOVERY_EDITORIAL_EXCLUSION_RULES)
-}
-
 export function buildRetainedSourceRanges(
   durationSeconds: number,
   exclusions: readonly SourceTimeRange[],
@@ -200,52 +209,4 @@ export function buildRetainedSourceRanges(
     retained.push({ sourceStartSeconds: cursor, sourceEndSeconds: durationSeconds })
   }
   return Object.freeze(retained.map((range) => Object.freeze(range)))
-}
-
-function overlaps(left: SourceTimeRange, right: SourceTimeRange): boolean {
-  return left.sourceStartSeconds < right.sourceEndSeconds - 0.001 &&
-    right.sourceStartSeconds < left.sourceEndSeconds - 0.001
-}
-
-export function validateRecoveryEditorialAcceptance(input: {
-  transcript: Readonly<MediaTranscript>
-  retainedSourceRanges: readonly SourceTimeRange[]
-}): Readonly<{
-  accepted: true
-  excludedRuleIds: readonly RecoveryEditorialExclusionRuleId[]
-  exclusions: readonly EditorialExclusionRange[]
-}> {
-  const exclusions = deriveRecoveryEditorialExclusions(input.transcript)
-  const matchedRuleIds = new Set(exclusions.flatMap((range) => range.ruleIds))
-  const missing = RECOVERY_EDITORIAL_EXCLUSION_RULES
-    .map((rule) => rule.id)
-    .filter((ruleId) => !matchedRuleIds.has(ruleId))
-  if (missing.length > 0) {
-    throw new DomainError(
-      'EDITORIAL_ACCEPTANCE_FAILED',
-      'The recovery master does not prove every required editorial exclusion',
-      { missingRuleIds: missing },
-    )
-  }
-  const retainedForbidden = exclusions.filter((exclusion) =>
-    input.retainedSourceRanges.some((retained) => overlaps(exclusion, retained)),
-  )
-  if (retainedForbidden.length > 0) {
-    throw new DomainError(
-      'EDITORIAL_ACCEPTANCE_FAILED',
-      'The EditPlan still retains forbidden date or duration speech',
-      {
-        retainedRuleIds: [...new Set(retainedForbidden.flatMap((range) => range.ruleIds))],
-        retainedRanges: retainedForbidden.map((range) => ({
-          sourceStartSeconds: range.sourceStartSeconds,
-          sourceEndSeconds: range.sourceEndSeconds,
-        })),
-      },
-    )
-  }
-  return Object.freeze({
-    accepted: true as const,
-    excludedRuleIds: Object.freeze([...matchedRuleIds].sort()) as readonly RecoveryEditorialExclusionRuleId[],
-    exclusions,
-  })
 }
