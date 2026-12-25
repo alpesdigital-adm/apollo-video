@@ -1,6 +1,6 @@
 {
   "name": "@next/eslint-plugin-next",
-  "version": "16.3.6-apollo.2",
+  "version": "16.3.6-apollo.3",
   "private": true,
   "description": "ESLint plugin for Next.js.",
   "main": "dist/index.js",
@@ -15,7 +15,7 @@
   ],
   "dependencies": {
     "@eslint-community/eslint-utils": "4.9.1",
-    "glob": "13.0.6"
+    "glob": "15.0.10"
   },
   "peerDependencies": {
     "eslint": ">=9.0.0"
