@@ -103,7 +103,11 @@ cmd_app() {
   systemctl start apollo-web.service
   local i; for i in $(seq 1 60); do curl -fsS -m 3 http://127.0.0.1:3333/v1/health >/dev/null 2>&1 && break; sleep 2; done
   curl -fsS -m 3 http://127.0.0.1:3333/v1/health >/dev/null || { journalctl -u apollo-web -n 20 --no-pager >&2; die 'web did not answer /v1/health'; }
-  local w; for w in "${WORKERS[@]}"; do systemctl start "apollo-worker@$w.service"; sleep 2; done # one at a time (AGENTS.md: no stacking)
+  # One at a time (AGENTS.md: no stacking): the next worker starts only after the host is calm again (CPU < 35 % in one sample, up to 40 s).
+  local w k b; for w in "${WORKERS[@]}"; do
+    systemctl start "apollo-worker@$w.service"; sleep 3
+    for k in $(seq 1 20); do b="$("$PROD/bin/host-sample.sh" | jq -r .cpuBusyPct)"; awk -v b="$b" 'BEGIN{exit !(b<35)}' && break; sleep 1; done
+  done
   sleep 5
   local bad=(); for w in "${WORKERS[@]}"; do systemctl is-active --quiet "apollo-worker@$w.service" || bad+=("$w"); done
   [ "${#bad[@]}" -eq 0 ] || { journalctl -u 'apollo-worker@*' -n 30 --no-pager >&2; die "workers not active: ${bad[*]}"; }

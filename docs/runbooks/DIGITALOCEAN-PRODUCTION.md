@@ -62,6 +62,8 @@ Preços da API da DO em 25/12/2026 (a conferir na fatura; só o droplet foi medi
 | Snapshot | ≈ US$ 0,06/GB/mês | 1 snapshot de produção + 1 anterior |
 | Reserved IP | grátis atribuído; ≈ US$ 5/mês sem atribuição | estimativa; fica sem atribuição entre sessões |
 
+Medido (N = 2 ciclos `--infra-only`, cada um com o droplet vivo ≈ 6 min): US$ 0,0189 e US$ 0,0187; `subir` até "UP" 4,1 e 3,6 min (inclui 2 janelas de 60 s); `desligar` ≈ 2 min com preflight de 60 s. Snapshot: 8,7 min de build, ≈ US$ 0,04 (droplet de build, 12,3 min). CI completa na DO: 87 min, US$ 0,273. Os valores de Volume, snapshot e Reserved IP **não foram medidos**: o `month_to_date_usage` da API (US$ 6,78) foi gerado às 07:00 UTC de 25/12, antes de qualquer recurso desta tarefa; conferir na fatura depois do primeiro dia cheio.
+
 Custo fixo mensal estimado (sem droplet): Volume ≈ 10 + 2 snapshots ≈ 2 × 25 GB × 0,06 ≈ 3 + Reserved IP ≈ 5 → **≈ US$ 18/mês**. Cada hora ligada soma US$ 0,19. Uma sessão de 4 h custa ≈ US$ 0,75 + o fixo proporcional.
 
 ## Procedimento de uso
@@ -72,6 +74,21 @@ Custo fixo mensal estimado (sem droplet): Volume ≈ 10 + 2 snapshots ≈ 2 × 2
 4. Evidência de cada execução fica em `C:/Users/leand/Documents/Apollo/prod-do/<AAAAMMDD>/` (`*-events.jsonl`, `samples-*.jsonl`, `*-summary.json`).
 
 Se o `subir` falhar no meio, ele faz o desligamento gracioso (com dump se o Volume já estava montado) e destrói o droplet, a menos que use `--keep-on-failure`. Nada fica ligado à toa.
+
+## Estado da validação (25/12/2026) e o que ainda falta
+
+Provado em droplets reais (evidência em `C:/Users/leand/Documents/Apollo/prod-do/20261225/`):
+
+- **Snapshot** `apollo-prod-20261225-b0b79de` (id 261379446, 21,1 GB, `ric1`, commit `b0b79de0`): build em 8,7 min num droplet de build, varredura de credenciais com 0 arquivos, droplet de build destruído (404).
+- **Dois ciclos `subir --infra-only` → `desligar`** (droplet do snapshot, Volume anexado na criação, Reserved IP atribuído, Volume montado, Postgres 16 + MinIO saudáveis, `prisma migrate deploy` num banco vazio criando 325 tabelas `public`, Caddy com certificado Let's Encrypt válido para `apollo.alpesd.com.br` e `502` sem aplicação, dump verificado, desmonta, desanexa, libera o IP, destrói com 404). No 2º ciclo: `No pending migrations` (o banco persistiu), mesmo certificado (reaproveitado do Volume) e o dump anterior continuou no Volume.
+- Janelas de 60 s (7 amostras a cada 10 s) antes e depois sem violação: CPU máx. 25,1 % (preflight, logo após o boot), steal 0 %, memória disponível mín. ≈ 15 GB.
+- As 7 variáveis `APOLLO_V2_PIXEL_ORACLE_*` conferem na imagem: caminhos existem, SHA-256 do Python e da ponte batem, `import openvino, cv2, numpy` funciona com o `_MODULES` (openvino 2026.4.0, cv2 4.13.0, numpy 2.5.1).
+
+**Não executado (de propósito):** `subir` sem `--infra-only`, isto é, subir o web e os 7 workers, o bootstrap do workspace, o login e um job. Os gates do AGENTS.md para deploy do produto **não passaram**: o gate 6 (CI completa na DO no commit `3f49c6e5`) falhou em 1 teste (`real processes: the reclaim mutex lets exactly one of two simultaneous reclaimers remove the lock`, em outras 5 execuções do mesmo teste ele passou, então parece corrida intermitente, mas não foi reexecutado), e os gates 4, 7 e 9 não têm prova nova (revisão visual do MP4 e rastreabilidade precisam do dono; `docs/PROJECT-STATUS.md` mostra 0 itens "implantado e aceito"). `--infra-only` prova os gates 2 e 8 (persistência, migrations do zero, backup/restore, TLS) sem subir o produto nem criar dados de negócio.
+
+Quando os gates passarem: `subir` (sem flag), conferir o smoke (`/v1/health` 200, login 200, `GET /v1/session` 200), rodar um job curto pela UI e `desligar`. O `app` espera cada worker acalmar a CPU (< 35 %) antes de iniciar o próximo; se o monitor acusar violação, o `subir` desliga sozinho e a causa fica em `subir-events.jsonl`.
+
+**Capacidade:** a criação do droplet pode falhar com `422 Size is not available in this region` (aconteceu uma vez em `ric1` às 20:08 UTC, e funcionou 1 minuto depois). Tente de novo em alguns minutos; o `subir` não deixa nada para trás nesse caso (nenhum recurso foi criado). Mudar de região exige novo Volume, Reserved IP e snapshot na região nova.
 
 ## Limites e proibições
 
