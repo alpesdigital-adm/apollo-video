@@ -19,9 +19,14 @@ out="/opt/apollo/logs/$case_name-$label"; mkdir -p "$out"
 [ "${KEEP_ORACLE_ENV:-0}" = 1 ] || for v in $(compgen -e | grep -E "^(APOLLO_V2_(PIXEL_ORACLE|FACE_V9|BRIEF_INTERPRETER|CODEX|ARTIFACT_ROOT)_?|GROQ_)"); do unset "$v"; done
 cd /opt/apollo/apollo-video
 
-pgdb() { docker exec -e PGPASSWORD=apollo-ci apollo-postgres psql -U apollo -d postgres -v ON_ERROR_STOP=1 -c "$1"; }
+pgsql() { # <db> <sql>
+  docker exec -e PGPASSWORD=apollo-ci apollo-postgres psql -U apollo -d "$1" -v ON_ERROR_STOP=1 -Atc "$2"
+}
+# The database is only ever created (when absent). A re-run resets its isolated "public" schema, so the migrations start
+# from zero without removing a database (architecture lint: operational code must reset an isolated schema).
 mkdb() { # <db> <application_name>
-  pgdb "DROP DATABASE IF EXISTS $1" && pgdb "CREATE DATABASE $1" &&
+  [ -n "$(pgsql postgres "SELECT 1 FROM pg_database WHERE datname = '$1'")" ] || pgsql postgres "CREATE DATABASE $1" || return 1
+  pgsql "$1" "DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public" &&
     V2_DATABASE_URL="postgresql://apollo:apollo-ci@127.0.0.1:5432/$1?schema=public&application_name=$2-migrate&connection_limit=5&pool_timeout=10&connect_timeout=10" npm run db:v2:migrate:deploy
 }
 url() { echo "postgresql://apollo:apollo-ci@127.0.0.1:5432/$1?schema=public&application_name=$2&connection_limit=5&pool_timeout=10&connect_timeout=10"; }
@@ -57,7 +62,7 @@ vmstat 2 > "$out/vmstat.log" 2>&1 & vm_pid=$!
 ( while :; do ps -eo args= | awk '/ffmpeg/ && !/awk/ {print $1}' >> "$out/ffmpeg-seen.raw"; sleep 0.5; done ) & ps_pid=$!
 { echo "host: $(hostname) nproc=$(nproc) cpu=$(lscpu | sed -n 's/^Model name: *//p')"; echo "start: $(date -u +%FT%TZ)"; } > "$out/meta.txt"
 
-taskset -c 0-3 bash -c "$(declare -f run_case pgdb mkdb url); case_name='$case_name'; run_case" > "$out/test.log" 2>&1
+taskset -c 0-3 bash -c "$(declare -f run_case pgsql mkdb url); case_name='$case_name'; run_case" > "$out/test.log" 2>&1
 code=$?
 
 kill "$vm_pid" "$ps_pid" 2>/dev/null; wait "$vm_pid" "$ps_pid" 2>/dev/null
