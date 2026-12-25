@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { dirname } from 'node:path'
 
 import { DomainError } from '../domain/errors.ts'
-import { FACE_EVIDENCE_POLICY, FACE_EVIDENCE_POLICY_SHA256, faceWindowFrames } from '../domain/face-evidence-policy.ts'
+import { FACE_EVIDENCE_POLICY, FACE_EVIDENCE_POLICY_SHA256, faceWindowFrames, firstFaceSampleInWindow } from '../domain/face-evidence-policy.ts'
 import { createFaceProducerEnvelopeV3, type FaceSampleV3 } from '../domain/face-producer-envelope-v3.ts'
 import type { FaceWindowAnalyzer } from './ports/face-window-worker.ts'
 import type { FaceSourceWindowClaim, FaceSourceWindowWorkerRepository } from './ports/face-source-window-worker.ts'
@@ -32,7 +32,7 @@ function validateClaim(claim: FaceSourceWindowClaim) {
   if (!Number.isSafeInteger(claim.sourceFps) || claim.sourceFps < 1) invalid('Face source window needs an integer source frame rate')
   if (!Number.isSafeInteger(interval) || interval < 1 || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 ||
       end <= start || end - start > faceWindowFrames(interval)) invalid('Face source window is outside its bounds')
-  const firstSample = Math.ceil(start / interval) * interval
+  const firstSample = firstFaceSampleInWindow(start, end, interval)
   const requested = firstSample < end ? Math.floor((end - 1 - firstSample) / interval) + 1 : 0
   if (requested < 1 || requested > MAX_SAMPLES) invalid('Face source window requires between one and sixty sampled frames')
   return { interval }

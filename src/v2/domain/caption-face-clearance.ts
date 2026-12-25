@@ -28,7 +28,7 @@ import type { NormalizedBounds } from './output-spec.ts'
  * detection overlaps in the sampled evidence - and is never a statement that no face is present.
  */
 export const BAND_EVALUATION_KINDS = Object.freeze([
-  'geometry-outside-foreground', 'face-clearance', 'no-face-evidence', 'timeline-not-covered', 'projection-unavailable', 'clip-map-unprovable',
+  'geometry-outside-foreground', 'face-clearance', 'observed-face-clearance', 'no-face-evidence', 'timeline-not-covered', 'projection-unavailable', 'clip-map-unprovable',
 ] as const)
 export type BandEvaluationKind = (typeof BAND_EVALUATION_KINDS)[number]
 
@@ -95,6 +95,7 @@ export function evaluateBandFaceClearance(input: Readonly<{
   evidence: readonly FaceEvidenceForSource[]
   band: Readonly<NormalizedBounds>
   window: Readonly<{ startFrame: number; endFrame: number }>
+  allowObservedFaceClearance?: boolean
 }>): BandFaceClearanceV1 {
   const streams = new Map(input.evidence.map((entry) => [entry.sourceArtifactId, entry]))
   assertDomain(streams.size === input.evidence.length, 'INVALID_ARGUMENT', 'Face evidence must be unique per source')
@@ -147,9 +148,15 @@ export function evaluateBandFaceClearance(input: Readonly<{
         const area: CaptionAreaRange[] = run.map((part) => Object.freeze({
           startFrame: part.startFrame + mapping.offset, endFrame: part.endFrame + mapping.offset, bounds: part.area!,
         }))
-        const clearance = evaluateFaceCaptionClearance({ stream: sourceStreamForClearance(evidence.stream), cue: sourceRange, area })
+        const clearanceInput = { stream: sourceStreamForClearance(evidence.stream), cue: sourceRange, area }
+        const expanded = evaluateFaceCaptionClearance(clearanceInput)
+        const observed = input.allowObservedFaceClearance && expanded.state === 'occupied'
+          ? evaluateFaceCaptionClearance({ ...clearanceInput, geometry: 'observed-box' })
+          : null
+        const useObserved = observed?.state === 'free-certified'
+        const clearance = useObserved ? observed : expanded
         evaluations.push(Object.freeze({
-          kind: 'face-clearance' as const, sourceArtifactId, startFrame, endFrame, sourceRange,
+          kind: useObserved ? 'observed-face-clearance' as const : 'face-clearance' as const, sourceArtifactId, startFrame, endFrame, sourceRange,
           state: clearance.state, clearanceHash: clearance.clearanceHash, reasons: clearance.reasons,
         }))
       }

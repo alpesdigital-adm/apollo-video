@@ -104,6 +104,20 @@ test('one FFmpeg pass decodes every sampled frame of the window and the detector
   } finally { await rm(r.base, { recursive: true, force: true }) }
 })
 
+test('the stream average may differ by up to one duration tick without changing the nominal clock', async () => {
+  const probe = { time_base: '1/1000000', nb_frames: '3085', avg_frame_rate: '925500003/30850000' }
+  const stderrPts = (frame) => Math.round(frame * 1_000_000 / 30)
+  const r = await rig({ probe, stderrPts })
+  try {
+    const result = await r.analyzer.analyze(r.request())
+    assert.deepEqual(result.samples.map((sample) => sample.sourcePts), [10, 15, 20, 25, 30, 35].map(stderrPts))
+  } finally { await rm(r.base, { recursive: true, force: true }) }
+  const drift = await rig({ probe: { ...probe, avg_frame_rate: '925500003/30850100' }, stderrPts })
+  try {
+    await assert.rejects(drift.analyzer.analyze(drift.request()), /not constant frame rate/)
+  } finally { await rm(drift.base, { recursive: true, force: true }) }
+})
+
 test('a frame whose PTS the constant-frame-rate clock cannot explain, or a wrong set of files, is refused', async () => {
   for (const [options, pattern] of [
     [{ stderrPts: (frame) => frame * 512 + 700 }, /PTS does not match/],

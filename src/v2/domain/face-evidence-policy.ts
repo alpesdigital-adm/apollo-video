@@ -108,6 +108,11 @@ export function faceSampleIntervalFrames(fps: Readonly<{ num: number; den: numbe
   return Math.max(1, Math.ceil(fps.num / (FACE_EVIDENCE_POLICY.sampling.targetHz * fps.den)))
 }
 
+/** An explicit single-frame observation can bracket a cue at an off-cadence cut. */
+export function firstFaceSampleInWindow(start: number, end: number, interval: number): number {
+  return end === start + 1 ? start : Math.ceil(start / interval) * interval
+}
+
 /** Window length (frames) for one operation: at most 300 frames and at most 60 samples at this stride. */
 export function faceWindowFrames(intervalFrames: number): number {
   return Math.min(FACE_EVIDENCE_POLICY.sampling.maxWindowFrames,

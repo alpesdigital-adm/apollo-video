@@ -31,11 +31,57 @@ export function rawLumaChangedPixels(delivered: Uint8Array, control: Uint8Array,
   return count
 }
 
+/** Remove isolated compression residue only when a coherent caption elsewhere supplies a measured text height. */
+function retainSupportedCaptionComponents(mask: Uint8Array, points: readonly number[], width: number, height: number, minPixels: number): number[] {
+  const supportedRows = new Uint8Array(height)
+  const components: Array<{ pixels: number[]; firstRow: number; lastRow: number; supported: boolean }> = []
+  let anySupported = false
+  for (const start of points) {
+    if (mask[start] !== 1) continue
+    const pixels = [start]
+    mask[start] = 2
+    const firstRow = Math.floor(start / width)
+    let lastRow = firstRow
+    for (let cursor = 0; cursor < pixels.length; cursor += 1) {
+      const pixel = pixels[cursor]!
+      const x = pixel % width, y = Math.floor(pixel / width)
+      lastRow = Math.max(lastRow, y)
+      for (let row = Math.max(0, y - 1); row <= Math.min(height - 1, y + 1); row += 1) {
+        for (let column = Math.max(0, x - 1); column <= Math.min(width - 1, x + 1); column += 1) {
+          const neighbour = row * width + column
+          if (mask[neighbour] !== 1) continue
+          mask[neighbour] = 2
+          pixels.push(neighbour)
+        }
+      }
+    }
+    const supported = pixels.length >= minPixels
+    if (supported) {
+      anySupported = true
+      const lineHeight = lastRow - firstRow + 1
+      supportedRows.fill(1, Math.max(0, firstRow - lineHeight), Math.min(height, lastRow + lineHeight + 1))
+    }
+    components.push({ pixels, firstRow, lastRow, supported })
+  }
+  const retained: number[] = []
+  for (const component of components) {
+    // Keep punctuation and accents near measured text. If no component is large enough to define a row, preserve all evidence.
+    const keep = !anySupported || component.supported || supportedRows.subarray(component.firstRow, component.lastRow + 1).includes(1)
+    for (const pixel of component.pixels) {
+      mask[pixel] = keep ? 1 : 0
+      if (keep) retained.push(pixel)
+    }
+  }
+  return retained
+}
+
 /**
  * The ink of one overlay on one frame: pixels that moved by more than `lumaThresholdLevels` AND have at least
- * `minChangedNeighboursOfFour` of their four neighbours moved too. Fewer survivors than `minInkPixels` means the overlay is absent.
+ * `minChangedNeighboursOfFour` of their four neighbours moved too. Captions also reject small detached components away from
+ * measured text rows. Fewer survivors than `minInkPixels` means the overlay is absent.
  */
-export function measureInk(delivered: Uint8Array, control: Uint8Array, width: number, height: number, policy = MP4_PIXEL_CRITIC_POLICY.ink): Readonly<{
+export function measureInk(delivered: Uint8Array, control: Uint8Array, width: number, height: number,
+  policy = MP4_PIXEL_CRITIC_POLICY.ink, overlay: 'caption' | 'cta' = 'cta'): Readonly<{
   facts: InkFacts
   mask: Uint8Array | null
 }> {
@@ -44,7 +90,7 @@ export function measureInk(delivered: Uint8Array, control: Uint8Array, width: nu
     if (Math.abs(luma(delivered, index * 3) - luma(control, index * 3)) > policy.lumaThresholdLevels) changed[index] = 1
   }
   const mask = new Uint8Array(width * height)
-  let minX = width, minY = height, maxX = -1, maxY = -1, count = 0, edge = false
+  const points: number[] = []
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const index = y * width + x
@@ -53,17 +99,20 @@ export function measureInk(delivered: Uint8Array, control: Uint8Array, width: nu
         (y > 0 ? changed[index - width]! : 0) + (y < height - 1 ? changed[index + width]! : 0)
       if (neighbours < policy.minChangedNeighboursOfFour) continue
       mask[index] = 1
-      count += 1
-      if (x < minX) minX = x
-      if (x > maxX) maxX = x
-      if (y < minY) minY = y
-      if (y > maxY) maxY = y
-      if (x === 0 || y === 0 || x === width - 1 || y === height - 1) edge = true
+      points.push(index)
     }
   }
-  if (count < policy.minInkPixels) return Object.freeze({ facts: Object.freeze({ pixels: 0, bbox: null, touchesCanvasEdge: false }), mask: null })
+  if (points.length < policy.minInkPixels) return Object.freeze({ facts: Object.freeze({ pixels: 0, bbox: null, touchesCanvasEdge: false }), mask: null })
+  const retained = overlay === 'caption' ? retainSupportedCaptionComponents(mask, points, width, height, policy.minInkPixels) : points
+  let minX = width, minY = height, maxX = -1, maxY = -1
+  for (const index of retained) {
+    const x = index % width, y = Math.floor(index / width)
+    minX = Math.min(minX, x); minY = Math.min(minY, y)
+    maxX = Math.max(maxX, x); maxY = Math.max(maxY, y)
+  }
+  const edge = minX === 0 || minY === 0 || maxX === width - 1 || maxY === height - 1
   return Object.freeze({
-    facts: Object.freeze({ pixels: count, bbox: Object.freeze({ x0: minX, y0: minY, x1: maxX, y1: maxY }), touchesCanvasEdge: edge }),
+    facts: Object.freeze({ pixels: retained.length, bbox: Object.freeze({ x0: minX, y0: minY, x1: maxX, y1: maxY }), touchesCanvasEdge: edge }),
     mask,
   })
 }

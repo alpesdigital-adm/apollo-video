@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
@@ -16,6 +16,7 @@ import { REFRAME_POLICY, REFRAME_POLICY_SHA256 } from '../../src/v2/domain/refra
 import { createRenderReframePlan } from '../../src/v2/domain/render-reframe-plan.ts'
 import { measureReframeTrajectory } from '../../src/v2/domain/variant-reframe-render-plan.ts'
 import { FfmpegEditorialProxyRenderer } from '../../src/v2/infrastructure/media/ffmpeg-editorial-proxy-renderer.ts'
+import { buildReframeCropFilter } from '../../src/v2/infrastructure/media/ffmpeg-editorial-composition-graph.ts'
 import { sealedSourceWindow, sourceExpectation } from './helpers/face-source-envelope-v3.mjs'
 import {
   analyzeFrame, drawSourceFrame, FPS, H, judgeScene, makeBaseFrame, SCENES, sceneDurationFrames, standInDetectorRows, TOLERANCE, W,
@@ -50,6 +51,26 @@ before(async () => {
 after(async () => {
   console.log(`W66R-GT-SUMMARY ${JSON.stringify({ policyId: REFRAME_POLICY.id, policySha256: REFRAME_POLICY_SHA256, detector: DETECTOR_LABEL, scenes: evidence.length })}`)
   if (root) await rm(root, { recursive: true, force: true })
+})
+
+test('FFmpeg accepts an editorial crop with hundreds of moving keyframes', async () => {
+  const source = { width: 160, height: 90 }
+  const range = {
+    startFrame: 0,
+    endFrame: 1800,
+    interpolation: 'linear',
+    keyframes: Array.from({ length: 360 }, (_, index) => ({
+      frame: index * 5,
+      crop: { x: index % 2 === 0 ? 0.1 : 0.2, y: 0, width: 0.4, height: 1 },
+    })),
+  }
+  const filter = buildReframeCropFilter({ range, source })
+  const graph = join(root, 'long-crop.graph')
+  await writeFile(graph, `[0:v]${filter.slice(0, -1)}[out]`)
+  execFileSync(ffmpegPath, [
+    '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=s=160x90:r=30',
+    '-filter_complex_script', graph, '-map', '[out]', '-frames:v', '1', '-f', 'null', '-',
+  ], { timeout: 15_000, windowsHide: true })
 })
 
 function colorCompilation(artifactId) {

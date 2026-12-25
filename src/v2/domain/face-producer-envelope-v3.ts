@@ -122,7 +122,8 @@ export function createFaceProducerEnvelopeV3(input: FaceProducerEnvelopeV3Input)
     const expectedPts = Math.round(input.sourcePtsStart + scaledTicks / ticksDenominator)
     if (!frame(sample.sourceFrame) || !frame(sample.sourcePts) ||
         sample.sourceFrame <= previousSourceFrame || sample.sourceFrame < start || sample.sourceFrame >= end ||
-        sample.sourceFrame % interval !== 0 || !sha(sample.sourcePtsEvidenceHash) || !sha(sample.imageSha256) ||
+        (end !== start + 1 && sample.sourceFrame % interval !== 0) ||
+        !sha(sample.sourcePtsEvidenceHash) || !sha(sample.imageSha256) ||
         sample.frameWidth !== input.sourceWidth || sample.frameHeight !== input.sourceHeight ||
         !Number.isSafeInteger(scaledTicks) || !Number.isSafeInteger(expectedPts) ||
         Math.abs(sample.sourcePts - expectedPts) > 1 ||

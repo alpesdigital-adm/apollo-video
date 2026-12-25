@@ -33,7 +33,10 @@ function deepFreeze<T>(value: T): T {
 }
 
 /** The anchor policy the final (and the proxy it is approved from) plans under: an uncertifiable cue is omitted and listed. */
-export const FINAL_CAPTION_ANCHOR_POLICY = Object.freeze({ onNoSafeRegion: 'omit-and-list' as const })
+export const FINAL_CAPTION_ANCHOR_POLICY = Object.freeze({
+  onNoSafeRegion: 'omit-and-list' as const,
+  faceMarginFallback: 'observed-box' as const,
+})
 
 export const FINAL_CAPTION_CERTIFICATION_POLICY = deepFreeze({
   id: 'final-caption-certification/v1',
@@ -48,8 +51,9 @@ export const FINAL_CAPTION_CERTIFICATION_POLICY = deepFreeze({
   },
   burnedCue: {
     band: 'free-certified',
-    certifiedBy: ['face-clearance', 'geometry-outside-foreground'],
+    certifiedBy: ['face-clearance', 'observed-face-clearance', 'geometry-outside-foreground'] as const,
     pixelCritic: 'required',
+    pixelDecode: 'bounded-frame-batches/v1',
     pixelHardCodes: ['CAPTION_PLACEMENT_MISMATCH', 'SUBTITLE_FACE_OVERLAP_IN_PIXELS'],
   },
   uncertifiedCue: {
@@ -175,12 +179,14 @@ export type FinalPixelCheck = Readonly<{
   issues: readonly Readonly<CaptionPixelIssueV1>[]
 }>
 
+type CaptionCertificationKind = typeof FINAL_CAPTION_CERTIFICATION_POLICY.burnedCue.certifiedBy[number]
+
 export type FinalBurnedCueV1 = Readonly<{
   cueId: string
   startFrame: number
   endFrame: number
   anchor: SubtitleAnchor
-  certification: 'face-clearance' | 'geometry-outside-foreground' | 'mixed'
+  certification: CaptionCertificationKind | 'mixed'
   evaluationKinds: readonly string[]
   /** Seals of the W62 clearances the band was certified by (empty when certified by geometry alone). */
   clearanceHashes: readonly string[]
@@ -274,7 +280,7 @@ export function certifyFinalCaptions(input: Readonly<{
         const assessment = decision.bandAssessments?.[decision.anchor]
         const evaluations = assessment?.face.evaluations ?? []
         const certified = assessment?.face.state === 'free-certified' && evaluations.length > 0 && evaluations.every((evaluation) =>
-          evaluation.state === 'free-certified' && FINAL_CAPTION_CERTIFICATION_POLICY.burnedCue.certifiedBy.includes(evaluation.kind))
+          evaluation.state === 'free-certified' && FINAL_CAPTION_CERTIFICATION_POLICY.burnedCue.certifiedBy.some((kind) => kind === evaluation.kind))
         if (!certified) {
           failures.push(`Cue ${decision.cueId} is placed on the ${decision.anchor} band, which is not free-certified on the final canvas`)
           continue
@@ -282,7 +288,7 @@ export function certifyFinalCaptions(input: Readonly<{
         const kinds = sortedUnique(evaluations.map((evaluation) => evaluation.kind))
         burned.push(Object.freeze({
           cueId: decision.cueId, startFrame: decision.startFrame, endFrame: decision.endFrame, anchor: decision.anchor,
-          certification: kinds.length === 1 ? kinds[0] as 'face-clearance' | 'geometry-outside-foreground' : 'mixed' as const,
+          certification: kinds.length === 1 ? kinds[0] as CaptionCertificationKind : 'mixed' as const,
           evaluationKinds: kinds,
           clearanceHashes: sortedUnique(evaluations.flatMap((evaluation) => evaluation.clearanceHash ? [evaluation.clearanceHash] : [])),
           sourceArtifactIds: sortedUnique(evaluations.flatMap((evaluation) => evaluation.sourceArtifactId ? [evaluation.sourceArtifactId] : [])),

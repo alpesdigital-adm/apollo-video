@@ -194,11 +194,16 @@ export function deriveCueDecisionV3(input: Readonly<{
     'INVALID_RENDER_INPUT', `Subtitle anchor pin of cue ${cue.id} is not a subtitle band`,
   )
   const strict: SubtitleAnchor[] = [], relaxed: SubtitleAnchor[] = []
+  const observed: SubtitleAnchor[] = []
   let anyUnknown = false
   for (const anchor of SUBTITLE_ANCHOR_PREFERENCE) {
     const assessment = assessments[anchor]
     if (assessment.face.state === 'unknown') anyUnknown = true
     if (assessment.face.state !== 'free-certified') continue
+    if (assessment.face.evaluations.some((evaluation) => evaluation.kind === 'observed-face-clearance')) {
+      if (assessment.criticalBlockerIds.length === 0) observed.push(anchor)
+      continue
+    }
     if (assessment.blockerIds.length === 0) strict.push(anchor)
     else if (assessment.criticalBlockerIds.length === 0) relaxed.push(anchor)
   }
@@ -221,7 +226,7 @@ export function deriveCueDecisionV3(input: Readonly<{
     // W68. The operator's band, judged by the evidence exactly like any other: certified free (and nothing else on it) draws it;
     // a non-critical overlap draws it with the warning that records the overlap; anything else leaves the cue out, with the reason.
     // The hysteresis never chooses for a pinned cue (it neither keeps `previous` nor gets updated by it).
-    if (strict.includes(pinned)) anchor = pinned
+    if (strict.includes(pinned) || observed.includes(pinned)) anchor = pinned
     else if (relaxed.includes(pinned)) {
       anchor = pinned
       addIssue('SUBTITLE_ANCHOR_FALLBACK', 'warning',
@@ -254,6 +259,8 @@ export function deriveCueDecisionV3(input: Readonly<{
     addIssue('SUBTITLE_ANCHOR_FALLBACK', 'warning',
       `No subtitle band is free for cue ${cue.id}; the ${anchor} band was used and overlaps non-critical evidence.`,
       assessments[anchor].blockerIds)
+  } else if (observed.length > 0) {
+    anchor = previous !== null && observed.includes(previous) ? previous : observed[0]!
   } else {
     assertDomain(
       policy.onNoSafeRegion === 'suppress-cue' || policy.onNoSafeRegion === 'omit-and-list',
@@ -276,6 +283,14 @@ export function deriveCueDecisionV3(input: Readonly<{
         [...blockingIds, ...notFreeFaceIds])
     }
   }
+  if (anchor !== null && observed.includes(anchor)) {
+    const assessment = assessments[anchor]
+    const evidence = assessment.face.evaluations.flatMap((evaluation) =>
+      evaluation.clearanceHash ? [`face-clearance:${evaluation.clearanceHash}`] : [])
+    addIssue('SUBTITLE_ANCHOR_FALLBACK', 'warning',
+      `Cue ${cue.id} uses the ${anchor} band outside the observed face, within its expanded margin. The pixels still require independent verification.`,
+      [...assessment.blockerIds, ...evidence])
+  }
   const suppressed = anchor === null
   const stable = pinned === null && anchor !== null && previous !== null && anchor === previous
   const changedFromPrevious = pinned === null && anchor !== null && previous !== null && anchor !== previous
@@ -288,7 +303,7 @@ export function deriveCueDecisionV3(input: Readonly<{
     cueId: cue.id, startFrame: cue.startFrame, endFrame: cue.endFrame,
     anchor, bounds: anchor ? bands[anchor] : null,
     stable, changedFromPrevious, suppressed,
-    eligibleAnchors: Object.freeze([...strict]),
+    eligibleAnchors: Object.freeze([...strict, ...observed]),
     blockerIds: unique([...blockingIds, ...notFreeFaceIds]),
     evidenceIds: unique([...blockingIds, ...allFaceIds]),
     issues: Object.freeze([...issues]),
@@ -341,6 +356,7 @@ export function createSubtitleAnchorPlanV3(input: Readonly<{
   const policy = Object.freeze({ ...DEFAULT_SUBTITLE_ANCHOR_POLICY, ...input.policy })
   assertDomain(
     Number.isSafeInteger(policy.minFramesBetweenChanges) && policy.minFramesBetweenChanges >= 0 &&
+    (policy.faceMarginFallback === undefined || policy.faceMarginFallback === 'observed-box') &&
     (policy.onNoSafeRegion === 'suppress-cue' || policy.onNoSafeRegion === 'omit-and-list' || policy.onNoSafeRegion === 'fail-closed'),
     'INVALID_RENDER_INPUT', 'Subtitle anchor policy is invalid',
   )
@@ -379,7 +395,8 @@ export function createSubtitleAnchorPlanV3(input: Readonly<{
       const band = bands[anchor]
       const hits = active.filter((blocker) => overlaps(band, blocker.bounds))
       const face = input.projection
-        ? evaluateBandFaceClearance({ projection: input.projection, evidence: input.faceEvidence, band, window: stabilityWindow })
+        ? evaluateBandFaceClearance({ projection: input.projection, evidence: input.faceEvidence, band, window: stabilityWindow,
+            allowObservedFaceClearance: policy.faceMarginFallback === 'observed-box' })
         : unprojectableBandClearance(stabilityWindow, input.projectionUnavailableReason ?? 'PROJECTION_UNAVAILABLE')
       return [anchor, Object.freeze({
         face,
@@ -489,6 +506,7 @@ export function validateSubtitleAnchorPlanV3(plan: Readonly<SubtitleAnchorPlanV3
   const policy = plan.policy
   assertDomain(
     Number.isSafeInteger(policy.minFramesBetweenChanges) && policy.minFramesBetweenChanges >= 0 &&
+    (policy.faceMarginFallback === undefined || policy.faceMarginFallback === 'observed-box') &&
     (policy.onNoSafeRegion === 'suppress-cue' || policy.onNoSafeRegion === 'omit-and-list' || policy.onNoSafeRegion === 'fail-closed'),
     'INVALID_RENDER_INPUT', 'Subtitle anchor policy is invalid',
   )
@@ -523,19 +541,22 @@ export function validateSubtitleAnchorPlanV3(plan: Readonly<SubtitleAnchorPlanV3
       assertDomain(STATES.includes(face.state) && face.evaluations.length >= 1, 'INVALID_RENDER_INPUT', `Band ${anchor} of cue ${recorded.cueId} has no valid face clearance`)
       let cursor = window.startFrame
       for (const evaluation of face.evaluations) {
+        const isDetectorClearance = evaluation.kind === 'face-clearance' || evaluation.kind === 'observed-face-clearance'
         assertDomain(
           BAND_EVALUATION_KINDS.includes(evaluation.kind) && STATES.includes(evaluation.state) &&
           evaluation.startFrame === cursor && evaluation.endFrame > evaluation.startFrame &&
           (evaluation.clearanceHash === null || SHA256.test(evaluation.clearanceHash)) &&
-          (evaluation.kind === 'face-clearance' || evaluation.clearanceHash === null) &&
-          (evaluation.kind === 'face-clearance'
+          (isDetectorClearance || evaluation.clearanceHash === null) &&
+          (evaluation.kind !== 'observed-face-clearance' || (policy.faceMarginFallback === 'observed-box' &&
+            evaluation.state === 'free-certified' && evaluation.clearanceHash !== null)) &&
+          (isDetectorClearance
             ? evaluation.sourceRange !== null && typeof evaluation.sourceRange === 'object' &&
               Number.isSafeInteger(evaluation.sourceRange.startFrame) && Number.isSafeInteger(evaluation.sourceRange.endFrame) &&
               evaluation.sourceRange.startFrame >= 0 &&
               evaluation.sourceRange.endFrame - evaluation.sourceRange.startFrame === evaluation.endFrame - evaluation.startFrame
             : evaluation.sourceRange === null) &&
           (evaluation.kind !== 'geometry-outside-foreground' || evaluation.state === 'free-certified') &&
-          (evaluation.kind === 'geometry-outside-foreground' || evaluation.kind === 'face-clearance' || evaluation.state === 'unknown') &&
+          (evaluation.kind === 'geometry-outside-foreground' || isDetectorClearance || evaluation.state === 'unknown') &&
           (evaluation.sourceArtifactId === null || ID.test(evaluation.sourceArtifactId)),
           'INVALID_RENDER_INPUT', `Band ${anchor} of cue ${recorded.cueId} records an invalid clearance evaluation`,
         )

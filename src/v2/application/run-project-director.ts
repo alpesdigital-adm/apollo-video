@@ -413,14 +413,11 @@ export function locateSpokenCta(input: {
     const wordAt = (offset: number) => Math.max(0, offsets.findLastIndex((start) => start <= offset))
     const first = wordAt(last.start)
     const closing = wordAt(Math.max(last.start, last.end - 1))
-    let from = first
-    while (from > 0 && !/[.!?]$/u.test(words[from - 1]!.text)) from -= 1
-    let to = closing
-    while (to < words.length - 1 && !/[.!?]$/u.test(words[to]!.text)) to += 1
+    // Transcription punctuation is optional. Keep a spoken overlay bound to the observed phrase.
     return Object.freeze({
       clipId: clip.id,
-      startSeconds: Math.round(words[from]!.timelineStartFrame / input.fps * 1_000) / 1_000,
-      endSeconds: Math.round(words[to]!.timelineEndFrame / input.fps * 1_000) / 1_000,
+      startSeconds: Math.round(words[first]!.timelineStartFrame / input.fps * 1_000) / 1_000,
+      endSeconds: Math.round(words[closing]!.timelineEndFrame / input.fps * 1_000) / 1_000,
     })
   }
   return undefined

@@ -35,7 +35,7 @@ export const PROJECT_STATUS_TRANSITIONS: Readonly<Record<ProjectStatus, readonly
     'reviewing-proxy': projectStatuses('revising', 'rendering-proxy', 'rendering-final', 'failed', 'canceled'),
     revising: projectStatuses('rendering-proxy', 'reviewing-proxy', 'failed', 'canceled'),
     'rendering-final': projectStatuses('completed', 'failed', 'canceled'),
-    completed: projectStatuses('archived'),
+    completed: projectStatuses('revising', 'archived'),
     failed: projectStatuses('ingesting', 'rendering-proxy', 'canceled', 'archived'),
     canceled: projectStatuses('archived'),
     archived: projectStatuses(),

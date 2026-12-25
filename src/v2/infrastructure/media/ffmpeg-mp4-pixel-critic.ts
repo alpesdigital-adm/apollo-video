@@ -224,7 +224,7 @@ export class FfmpegMp4PixelCritic implements Mp4PixelCritic {
       const frameShas: string[] = []
       const noise: number[] = []
       const capture = async (index: number, d: Buffer, ccFrame: Buffer, caFrame: Buffer, cbFrame: Buffer, keep: boolean): Promise<Capture> => {
-        const captionInk = measureInk(d, ccFrame, width, height)
+        const captionInk = measureInk(d, ccFrame, width, height, policy.ink, 'caption')
         const ctaInk = measureInk(d, caFrame, width, height)
         let png: string | null = null
         if (keep) {
