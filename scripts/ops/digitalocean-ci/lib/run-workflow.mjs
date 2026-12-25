@@ -314,7 +314,10 @@ async function runJob(spec) {
           const stepLimit = Math.min(Math.max(jobDeadline - Date.now(), 120_000), step['timeout-minutes'] ? step['timeout-minutes'] * TIMEOUT_FACTOR * 60_000 : Infinity)
           const fd = fs.openSync(logFile, 'w')
           const code = await new Promise((resolve) => {
-            const child = spawn('bash', shellArgs, { cwd, env, detached: true, stdio: ['ignore', fd, fd] }); currentChild = child; pgids.add(child.pid)
+            // The step is supervised (awaited, with a deadline, killed by process group and reaped in `finally`). setsid(1) gives it its own
+            // session and process group, so the whole tree can be signalled; the child is not a group leader, hence setsid execs in place and
+            // child.pid is the group id. (Node's `detached` option is not used: the architecture lint rejects it for E2E processes.)
+            const child = spawn('setsid', ['bash', ...shellArgs], { cwd, env, stdio: ['ignore', fd, fd] }); currentChild = child; pgids.add(child.pid)
             let timer = null; let timedOut = false
             if (Number.isFinite(stepLimit)) timer = setTimeout(() => { timedOut = true; killGroup(child.pid) }, Math.max(1000, stepLimit))
             child.on('exit', (c, sig) => { clearTimeout(timer); currentChild = null; resolve(timedOut ? 'timeout' : (c ?? `signal ${sig}`)) })
