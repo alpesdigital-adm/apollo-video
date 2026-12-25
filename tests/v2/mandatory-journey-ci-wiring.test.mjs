@@ -770,7 +770,7 @@ const KNOWN_UNRUN_SUITES = [
     reason: 'W61 diagnostic face HTTP requires the licensed, hash-pinned development video/landing/lineage, YuNet model/license and local Python/OpenCV runtime; local result face-http-resume-v1-39bfb5da SHA256 1fa3c5960fdc2ce7bb9d7ee4cd72bc1c51fff76b10e878cfec0787f828be2fb9 is a controlled proof, not CI coverage or approved facial quality. Face producer integration is wired only for three offline audit/fixture cases; its PG and runner cases are likewise local, with faceSafety unknown and holdout closed.',
     citedBy: ['docs/quality/w61-yunet-cpu-adapter.md'],
   },
-  { file: 'tests/v2/recovery-master-live.e2e.mjs', reason: 'requires the private owner-selected Imersão master, authorized live Groq credential/cost cap and supervised editorial/visual review; local proof is separate from hosted CI', citedBy: ['docs/quality/w51-60-integration.md'] },
+  { file: 'tests/v2/recovery-master-live.e2e.mjs', reason: 'requires the private owner-selected Imersão master, authorized live Groq credential/cost cap and supervised editorial/visual review; local proof is separate from hosted CI', citedBy: ['docs/quality/w51-60-integration.md', 'docs/runbooks/DIGITALOCEAN-TEST-ENV-SNAPSHOT.md'] },
   { file: 'tests/v2/contamination-golden-fixtures.integration.mjs', reason: NO_SCRIPT },
   { file: 'tests/v2/contiguous-evaluation-repository.integration.mjs', reason: NO_SCRIPT },
   { file: 'tests/v2/contiguous-evidence-repository.integration.mjs', reason: NO_SCRIPT },
@@ -784,7 +784,7 @@ const KNOWN_UNRUN_SUITES = [
   {
     file: 'tests/v2/mvp-core-full-journey.e2e.mjs',
     reason: `${PHASE_1_3}; docs/quality/mvp-core-gate-v1.md calls it "a prova principal" of the MVP core gate`,
-    citedBy: ['docs/quality/mvp-core-gate-v1.md', 'docs/PROJECT-STATUS.md', 'docs/quality/project-status-classification-audit.md'],
+    citedBy: ['docs/quality/mvp-core-gate-v1.md', 'docs/PROJECT-STATUS.md', 'docs/quality/project-status-classification-audit.md', 'docs/runbooks/DIGITALOCEAN-TEST-ENV-SNAPSHOT.md'],
   },
   { file: 'tests/v2/output-formats-render.integration.mjs', reason: PHASE_1_3 },
   { file: 'tests/v2/prisma-asset-selection.integration.mjs', reason: PHASE_1_3 },
@@ -870,6 +870,7 @@ const KNOWN_UNRUN_SUITES = [
   { file: 'tests/v2/project-operational-output-bundle.pg.integration.mjs', reason: W66_SUPERVISED_PG, citedBy: ['docs/quality/w66-version-overlay-integration-v1.md'] },
   { file: 'tests/v2/project-output-commands.pg.integration.mjs', reason: W66_SUPERVISED_PG },
   { file: 'tests/v2/project-output-state.pg.integration.mjs', reason: W66_SUPERVISED_PG },
+  { file: 'tests/v2/operational-state-assertion-cost.pg.integration.mjs', reason: W66_SUPERVISED_PG },
   // W69 subtitle clock proofs need an externally pinned toolchain or a real Chromium; there is no
   // download or skip fallback, so they run locally with their pins and are not hosted CI steps yet.
   { file: 'tests/v2/ass-emission-clock-pixels.integration.mjs', reason: W69_PINNED_TOOLCHAIN },

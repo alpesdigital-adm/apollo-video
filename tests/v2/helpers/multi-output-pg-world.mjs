@@ -31,7 +31,7 @@ export function verticalVariantBody() {
  * Root, 16:9 output, 9:16 output, one recording and the child that adopts and plays it.
  * Returns `{ projectId, head, wideVariantId, verticalVariantId, recording, run, createId }`.
  */
-export async function seedTwoOutputIngestedProject(client, { workspaceId, actor, prefix = 'mo', ids = {}, recording = { slug: 'source' }, at = () => new Date() }) {
+export async function seedTwoOutputIngestedProject(client, { workspaceId, actor, prefix = 'mo', ids = {}, recording = { slug: 'source' }, planOptions = {}, at = () => new Date() }) {
   const world = await seedSealedProject(client, { workspaceId, actor, prefix, ids, at })
   const dependencies = { repository: new PrismaOperationalOutputBundleRepositoryV3(client), clock: at, createId: world.createId, createEventId: randomUUID }
   const second = await createProjectOutputVariantService(dependencies)({
@@ -41,7 +41,7 @@ export async function seedTwoOutputIngestedProject(client, { workspaceId, actor,
   const verticalVariantId = second.bundle.origin.result.command.payload.variantId
   const persisted = await persistRecording(client, { workspaceId, projectId: world.projectId, actor, ...recording, slug: `${prefix}-${world.run}-${recording.slug}` })
   const head = await commitSealedChild(client, { workspaceId, projectId: world.projectId, actor, suffix: `${prefix}-${world.run}-ingested`,
-    mutatePlan: planPlayingRecordings([persisted]), adopt: [persisted.names.sourceArtifactId] })
+    mutatePlan: planPlayingRecordings([persisted], planOptions), adopt: [persisted.names.sourceArtifactId] })
   const entries = head.state.document.entries
   if (entries.length !== 2) throw new Error(`the two-output world expected two outputs, found ${entries.length}`)
   return Object.freeze({ projectId: world.projectId, head, wideVariantId: world.variantId, verticalVariantId, recording: persisted, run: world.run, createId: world.createId })
