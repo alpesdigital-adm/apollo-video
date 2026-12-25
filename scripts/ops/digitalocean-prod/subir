@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Apollo production on demand: start. See docs/runbooks/DIGITALOCEAN-PRODUCTION.md.   ./subir [--sha <sha7+>] [--snapshot <id>] [--keep-on-failure]
+set -euo pipefail
+exec node "$(dirname "$0")/subir.mjs" "$@"

@@ -1,0 +1,24 @@
+[Unit]
+Description=Apollo Video web (Next.js, production)
+After=network-online.target docker.service
+Wants=network-online.target
+ConditionPathExists=/run/apollo/secrets.env
+
+[Service]
+Type=simple
+User=apollo
+Group=apollo
+WorkingDirectory=/opt/apollo/apollo-video
+EnvironmentFile=/opt/apollo/prod/runtime.env
+EnvironmentFile=/opt/apollo/prod/oracle.env
+EnvironmentFile=/run/apollo/secrets.env
+ExecStart=/usr/local/bin/node node_modules/next/dist/bin/next start -p 3333
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+KillMode=control-group
+MemoryMax=6G
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

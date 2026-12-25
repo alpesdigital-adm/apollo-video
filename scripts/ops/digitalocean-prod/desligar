@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Apollo production on demand: stop (dump to the Volume, detach, destroy the droplet). See docs/runbooks/DIGITALOCEAN-PRODUCTION.md.
+set -euo pipefail
+exec node "$(dirname "$0")/desligar.mjs" "$@"

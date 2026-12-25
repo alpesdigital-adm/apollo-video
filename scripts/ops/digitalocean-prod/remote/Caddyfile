@@ -1,0 +1,22 @@
+# Apollo production ingress (installed to /etc/caddy/Caddyfile by `apollo-prod.sh proxy`).
+# DNS is "DNS only" in Cloudflare, so Caddy answers the Let's Encrypt HTTP-01 challenge itself. The certificate and account live on the
+# persistent Volume: a new droplet reuses them and does not spend Let's Encrypt rate limit at every `subir`.
+{
+	storage file_system /mnt/apollo-prod-data/caddy
+}
+
+apollo.alpesd.com.br {
+	encode zstd gzip
+	# Videos are uploaded in one request through the signed upload URL; no body limit at the edge, long timeouts for slow links.
+	reverse_proxy 127.0.0.1:3333 {
+		# The only ingress: overwrite whatever the client sent so APOLLO_UI_TRUST_PROXY_HEADERS=true is safe.
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+		transport http {
+			dial_timeout 5s
+			response_header_timeout 15m
+			read_timeout 1h
+			write_timeout 1h
+		}
+	}
+}
