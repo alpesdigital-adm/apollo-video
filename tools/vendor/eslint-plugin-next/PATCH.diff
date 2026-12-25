@@ -45,7 +45,7 @@ index f5f24edb..f42a374b 100644
  {
    "name": "@next/eslint-plugin-next",
 -  "version": "16.3.6",
-+  "version": "16.3.6-apollo.2",
++  "version": "16.3.6-apollo.3",
 +  "private": true,
    "description": "ESLint plugin for Next.js.",
    "main": "dist/index.js",
@@ -55,7 +55,7 @@ index f5f24edb..f42a374b 100644
    "dependencies": {
      "@eslint-community/eslint-utils": "4.9.1",
 -    "fast-glob": "3.3.1"
-+    "glob": "13.0.6"
++    "glob": "15.0.10"
    },
 -  "devDependencies": {
 -    "@types/eslint": "9.6.1",
