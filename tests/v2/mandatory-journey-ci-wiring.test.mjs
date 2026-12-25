@@ -868,6 +868,7 @@ const KNOWN_UNRUN_SUITES = [
   { file: 'tests/v2/project-operational-output-bundle.pg.integration.mjs', reason: W66_SUPERVISED_PG, citedBy: ['docs/quality/w66-version-overlay-integration-v1.md'] },
   { file: 'tests/v2/project-output-commands.pg.integration.mjs', reason: W66_SUPERVISED_PG },
   { file: 'tests/v2/project-output-state.pg.integration.mjs', reason: W66_SUPERVISED_PG },
+  { file: 'tests/v2/operational-state-assertion-cost.pg.integration.mjs', reason: W66_SUPERVISED_PG },
   // W69 subtitle clock proofs need an externally pinned toolchain or a real Chromium; there is no
   // download or skip fallback, so they run locally with their pins and are not hosted CI steps yet.
   { file: 'tests/v2/ass-emission-clock-pixels.integration.mjs', reason: W69_PINNED_TOOLCHAIN },
