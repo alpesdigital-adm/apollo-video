@@ -250,6 +250,10 @@ async function runJob(spec) {
   const state = { ok: true, failFast: FAIL_FAST, steps: {}, pathPrepend: [], workspace }
   try {
     monitorTag = `${key}:setup`
+    // Flush the previous job's dirty pages before this one starts: on the DO network disk a heavy writeback (quality) made the
+    // next job's fsync-bound lock admission (perception-addon-registry, 3.5 s budget) exceed its deadline intermittently.
+    const tSync = Date.now(); spawnSync('sync', [], { timeout: 120_000 })
+    result.notes.push(`sync before job: ${((Date.now() - tSync) / 1000).toFixed(1)}s`)
     result.notes.push(`reset: ${JSON.stringify(dockerReset())}`)
     fs.rmSync(base, { recursive: true, force: true }); fs.mkdirSync(workspace, { recursive: true }); fs.mkdirSync(runnerTemp, { recursive: true })
     // The workflow file comes from the SHA: fetch it first so the step list is known. The `actions/checkout` step repeats the checkout fresh.
@@ -345,6 +349,7 @@ async function runJob(spec) {
     const portsBusy = ['5432', '55432', '59000', '59001', '3000', '3333'].filter((p) => sh(`ss -ltn "sport = :${p}" | tail -n +2 | grep -q .`).status === 0)
     try { fs.rmSync(base, { recursive: true, force: true }) } catch { /* ignore */ }
     for (const d of fs.readdirSync('/tmp')) if (d.includes(`-${RUN_ID}`) && d.startsWith('apollo-')) try { fs.rmSync(path.join('/tmp', d), { recursive: true, force: true }) } catch { /* ignore */ }
+    spawnSync('sync', [], { timeout: 120_000 }) // flush this job's writeback so the next job does not pay for it
     result.cleanup = { processesKilled: reaped.killed.length, processesRemaining: reaped.remaining.length, pgClientBackendsAtEnd: pgOrphans, docker, listeningPortsLeft: portsBusy }
     if (reaped.remaining.length || docker.containers || docker.volumes || docker.networks || portsBusy.length) { result.notes.push('cleanup left residue'); if (result.status === 'success') result.status = 'failure' }
     result.durationSec = +((Date.now() - t0) / 1000).toFixed(1)

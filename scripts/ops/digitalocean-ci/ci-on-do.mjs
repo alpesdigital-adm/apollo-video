@@ -27,6 +27,7 @@ if (!positional[0] || has('help')) { console.error(fs.readFileSync(fileURLToPath
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const budgetMin = Number(opt('budget-min', '240'))
 const region = opt('region', DEFAULTS.region); const size = opt('size', DEFAULTS.size)
+let keepBecauseNoLogs = false
 const timings = { startedAt: new Date().toISOString() }
 let droplet = null; let ssh = null; let runId = null; let remoteOut = null; let interrupted = false
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { interrupted = true; log(`${sig}: stopping the run and destroying the droplet`) })
@@ -76,18 +77,22 @@ try {
   // Bring everything back (logs and summaries always; the artifacts, which can be large, only with --artifacts).
   const exclude = has('artifacts') ? [] : ['./artifacts']
   fs.mkdirSync(outDir, { recursive: true })
-  await ssh.download(remoteOut, outDir, { exclude }).catch((e) => log(`download problem: ${e.message}`))
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try { await ssh.download(remoteOut, outDir, { exclude }); break } catch (e) { log(`download problem (attempt ${attempt}/3): ${e.message}`); if (attempt === 3) keepBecauseNoLogs = true; else await sleep(5000) }
+  }
   const so = ssh.run(`cat /opt/apollo/ci-logs/${runId}.stdout`).stdout; if (so) fs.writeFileSync(path.join(outDir, 'run-ci.stdout'), so)
   const summaryFile = path.join(outDir, 'summary.json')
   if (fs.existsSync(summaryFile)) {
     const summary = JSON.parse(fs.readFileSync(summaryFile, 'utf8')); exitCode = summary.overall === 'success' ? 0 : 1
     for (const j of summary.jobs) log(`  ${j.job.padEnd(22)} ${String(j.status).padEnd(8)} ${String(j.durationSec ?? '').padStart(7)} s  ${JSON.stringify(j.stepCounts ?? {})}${j.firstFailure ? `  first failure: #${j.firstFailure.n} ${j.firstFailure.step}` : ''}`)
-  } else { log('no summary.json came back (see run-ci.stdout / run-ci.log)'); exitCode = 3 }
+  } else { log('no summary.json came back (see run-ci.stdout / run-ci.log)'); exitCode = 3; keepBecauseNoLogs = true }
   timings.exitCode = exitCode
 } catch (e) {
   log(`ERROR: ${e.message}`); exitCode = 3; timings.error = e.message
 } finally {
-  if (droplet && !has('keep')) {
+  if (droplet && keepBecauseNoLogs && !has('keep')) {
+    log(`!!! the logs did not come back: droplet ${droplet.id} is KEPT (${ssh?.target}) so the run is not lost. Fetch /opt/apollo/ci-logs/${runId}, then: node ci-on-do.mjs --destroy ${droplet.id}`)
+  } else if (droplet && !has('keep')) {
     try { const r = await destroyDroplet(droplet.id); timings.destroy = r; log(`droplet ${droplet.id} destroyed (GET 404 confirmed in ${r.seconds.toFixed(0)}s)`) } catch (e) { log(`!!! ${e.message}`); timings.destroyError = e.message; exitCode = 3 }
     const left = await activeCiDroplets().catch(() => null); timings.dropletsLeftWithTag = left?.length ?? null; if (left?.length) log(`!!! ${left.length} droplet(s) still carry the tag ${DEFAULTS.tag}`)
   } else if (droplet) log(`--keep: droplet ${droplet.id} left running (${ssh?.target}). Destroy it with: node ci-on-do.mjs --destroy ${droplet.id}  (or DELETE /v2/droplets/${droplet.id})`)

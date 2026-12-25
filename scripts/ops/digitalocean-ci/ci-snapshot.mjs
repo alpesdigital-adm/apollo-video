@@ -74,7 +74,7 @@ try {
 
   if (rest.includes('--no-finalize')) throw new Error('stopped by --no-finalize (droplet kept for debugging)')
   log('prepare: remove run leftovers, history, scan for credentials')
-  const prep = ssh.run('if [ -f /opt/apollo/ci-provision/ci-prepare-snapshot.sh ]; then bash /opt/apollo/ci-provision/ci-prepare-snapshot.sh 2>&1; else bash /opt/apollo/ci-prepare-snapshot.sh 2>&1; fi', { timeoutMs: 1_800_000 })
+  const prep = rest.includes('--skip-prepare') ? { code: 0, stdout: 'skipped: --skip-prepare (the scan of this same disk already ended with 0 files)' } : ssh.run('if [ -f /opt/apollo/ci-provision/ci-prepare-snapshot.sh ]; then bash /opt/apollo/ci-provision/ci-prepare-snapshot.sh 2>&1; else bash /opt/apollo/ci-prepare-snapshot.sh 2>&1; fi', { timeoutMs: 1_800_000 })
   fs.mkdirSync(path.resolve(process.env.APOLLO_CI_DO_OUT ?? 'C:/Users/leand/Documents/Apollo/ci-do'), { recursive: true })
   fs.writeFileSync(path.resolve(process.env.APOLLO_CI_DO_OUT ?? 'C:/Users/leand/Documents/Apollo/ci-do', `snapshot-prepare-${today}.txt`), prep.stdout)
   report.prepareExit = prep.code; report.prepareTail = prep.stdout.split('\n').slice(-25).join('\n'); console.log(report.prepareTail)

@@ -45,7 +45,12 @@ export async function doToken() {
 }
 export async function api(method, path, body) {
   const token = await doToken()
-  const res = await fetch(`https://api.digitalocean.com${path}`, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
+  // A network error before any response ("fetch failed") is retried a few times: nothing reached the API, so a retry cannot duplicate an action.
+  let res
+  for (let attempt = 1; ; attempt++) {
+    try { res = await fetch(`https://api.digitalocean.com${path}`, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(60_000) }); break }
+    catch (e) { if (attempt >= 4) throw new Error(`DigitalOcean API ${method} ${path}: ${e.cause?.code ?? e.message}`); await sleep(3000 * attempt) }
+  }
   const text = (await res.text()).split(token).join('<redacted>')
   let json = null; try { json = text ? JSON.parse(text) : null } catch { json = { raw: text.slice(0, 500) } }
   return { status: res.status, ok: res.ok, json }
@@ -132,7 +137,7 @@ export function sshContext(ip, { keyFile = DEFAULTS.sshKeyFile, user = 'root' } 
     /** Stream a local tar of `dir` (entries `names`) into `remoteDir`. */
     upload(localDir, names, remoteDir) {
       return new Promise((resolve, reject) => {
-        const tar = spawn('tar', ['-cf', '-', '-C', localDir, ...names], { stdio: ['ignore', 'pipe', 'inherit'] })
+        const tar = spawn('tar', ['-cf', '-', '-C', localDir.replace(/\\/g, '/'), ...names], { stdio: ['ignore', 'pipe', 'inherit'] })
         const ssh = spawn('ssh', [...base, target, `mkdir -p '${remoteDir}' && tar -xf - -C '${remoteDir}'`], { stdio: ['pipe', 'inherit', 'inherit'] })
         tar.stdout.pipe(ssh.stdin); ssh.on('exit', (c) => (c === 0 ? resolve() : reject(new Error(`upload failed (ssh exit ${c})`)))); tar.on('error', reject)
       })
@@ -142,7 +147,8 @@ export function sshContext(ip, { keyFile = DEFAULTS.sshKeyFile, user = 'root' } 
       return new Promise((resolve, reject) => {
         const ex = exclude.map((e) => `--exclude='${e}'`).join(' ')
         const ssh = spawn('ssh', [...base, target, `tar -czf - ${ex} -C '${remoteDir}' .`], { stdio: ['ignore', 'pipe', 'inherit'] })
-        const tar = spawn('tar', ['-xzf', '-', '-C', localDir], { stdio: ['pipe', 'inherit', 'inherit'] })
+        // cwd instead of -C: GNU tar on Windows reads a backslash path such as ...\\b9262... as escape sequences ("\b") and cannot open it.
+        const tar = spawn('tar', ['-xzf', '-'], { cwd: localDir, stdio: ['pipe', 'inherit', 'inherit'] })
         ssh.stdout.pipe(tar.stdin); tar.on('exit', (c) => (c === 0 ? resolve() : reject(new Error(`download failed (tar exit ${c})`)))); ssh.on('error', reject)
       })
     },

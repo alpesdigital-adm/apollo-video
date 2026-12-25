@@ -28,9 +28,10 @@ history -c 2>/dev/null || true
 echo '== no ssh private key, git credential or token file may be left in a home directory'
 find /root /home -maxdepth 3 \( -name 'id_*' -o -name '.git-credentials' -o -name '.netrc' -o -name 'hosts.yml' \) ! -name '*.pub' -print 2>/dev/null | tee /dev/stderr | wc -l
 
+# `sk-` must not be the tail of a word: "task-...", "Task-..." in botocore, Go test fixtures and changelogs matched the plain pattern (checked: only such words).
 echo '== credential scan (dop_v1_, gsk_, sk-, ghp_, gho_, github_pat_) over / except /proc /sys /dev /run /snap'
-PATTERN='dop_v1_[a-f0-9]{64}|gsk_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{32,}|ghp_[A-Za-z0-9]{30,}|gho_[A-Za-z0-9]{30,}|ghs_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}'
-hits="$(grep -rIlE --exclude-dir=proc --exclude-dir=sys --exclude-dir=dev --exclude-dir=run --exclude-dir=snap -e "$PATTERN" / 2>/dev/null || true)"
+PATTERN='dop_v1_[a-f0-9]{64}|gsk_[A-Za-z0-9]{20,}|(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{32,}|ghp_[A-Za-z0-9]{30,}|gho_[A-Za-z0-9]{30,}|ghs_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}'
+hits="$(grep -rIlP --exclude-dir=proc --exclude-dir=sys --exclude-dir=dev --exclude-dir=run --exclude-dir=snap -e "$PATTERN" / 2>/dev/null || true)"
 count="$(printf '%s' "$hits" | grep -c . || true)"
 echo "files matching: $count"; [ "$count" -eq 0 ] || { printf '%s\n' "$hits" | head -50; }
 
