@@ -315,6 +315,14 @@ test('workflow topology declares every durable Wave 18 through 21 worker without
   assert.match(workflow, /localization-translation-worker:[\s\S]*?APOLLO_LOCALIZATION_WORKER_ENABLED: "true"/)
 })
 
+test('next dev never rewrites the tracked AGENTS.md: the build attestation needs a clean tree', async () => {
+  // Next 16.5 writes managed agent-rules and upgrade-reminder blocks into AGENTS.md on `next dev`;
+  // a dirty tracked tree makes the render enqueue answer 409 VERSION_CONFLICT.
+  const configuration = await readFile(nextConfigUrl, 'utf8')
+  assert.match(configuration, /^\s*agentRules:\s*false,/m)
+  assert.match(configuration, /experimental:\s*\{\s*agentUpgrade:\s*false,?\s*\}/)
+})
+
 test('build tracing excludes ephemeral runtime artifacts and process logs stay outside the repository', async () => {
   const [configuration, instructions] = await Promise.all([
     readFile(nextConfigUrl, 'utf8'),
