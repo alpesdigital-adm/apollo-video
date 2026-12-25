@@ -128,6 +128,7 @@ import type { SubtitleSegmentOverrideRepository } from '../application/ports/sub
 import type { VariantReframeOverrideRepository } from '../application/ports/variant-reframe-override-repository.ts'
 import type { VariantReframePlanRepository } from '../application/ports/variant-reframe-plan-repository.ts'
 import type { ProjectPolicyOverridesRepository } from '../application/ports/project-policy-overrides-repository.ts'
+import type { EditorialRequestRepository } from '../application/ports/editorial-request-repository.ts'
 import type { ContiguousEvidenceRepository } from '../application/ports/contiguous-evidence-repository.ts'
 import type { ContiguousEvaluationRepository } from '../application/ports/contiguous-evaluation-provider.ts'
 import type { LongFormIndexWorkflowRepository } from '../application/ports/long-form-index-workflow-repository.ts'
@@ -372,6 +373,7 @@ import { PrismaSubtitleSegmentOverrideRepository } from './prisma/subtitle-segme
 import { PrismaVariantReframeOverrideRepository } from './prisma/variant-reframe-override-repository.ts'
 import { PrismaVariantReframePlanRepository } from './prisma/variant-reframe-plan-repository.ts'
 import { PrismaProjectPolicyOverridesRepository } from './prisma/project-policy-overrides-repository.ts'
+import { PrismaEditorialRequestRepository } from './prisma/editorial-request-repository.ts'
 import { PrismaContiguousEvidenceRepository } from './prisma/contiguous-evidence-repository.ts'
 import { PrismaContiguousEvaluationRepository } from './prisma/contiguous-evaluation-repository.ts'
 import {
@@ -524,7 +526,7 @@ import { FfmpegMp4PixelCritic } from './media/ffmpeg-mp4-pixel-critic.ts'
 import { OpenvinoPixelOracle } from './perception/openvino-pixel-oracle.ts'
 import type { Mp4PixelCritic } from '../application/ports/mp4-pixel-critic.ts'
 import { mp4ExportAcknowledgementFromEnvironment, type Mp4ExportAcknowledgement } from '../domain/mp4-export-gate.ts'
-import { faceWorkerPlatformAccepted } from '../domain/face-producer-registry.ts'
+import { faceWorkerPinReasons, faceWorkerPlatformAccepted } from '../domain/face-producer-registry.ts'
 import { YunetCpuFaceDetector } from './perception/yunet-cpu-face-detector.ts'
 import { TelemetryPublicOperationRepository } from './telemetry-public-operation-repository.ts'
 import { CompositeOperationTelemetry, StructuredConsoleOperationTelemetry } from './structured-console-operation-telemetry.ts'
@@ -732,6 +734,10 @@ export function createVariantReframePlanRepository(): VariantReframePlanReposito
 
 export function createVariantReframeOverrideRepository(): VariantReframeOverrideRepository {
   return new PrismaVariantReframeOverrideRepository(resolveV2Client())
+}
+
+export function createEditorialRequestRepository(): EditorialRequestRepository {
+  return new PrismaEditorialRequestRepository(resolveV2Client())
 }
 
 export function createProjectPolicyOverridesRepository(): ProjectPolicyOverridesRepository {
@@ -2195,7 +2201,8 @@ export function createFaceProducerWorker(
  * EditPlan) or `source` (W65b, windows keyed by the source artifact's own frames, reusable by every edit of it). Both run the SAME
  * analyzer, so the analyzer is composed once, here, and a refusal is the same for both. It fails closed before it can claim anything:
  * on a platform the producer registry has no parity receipt for, without every pinned input, or with a runtime package root whose
- * files differ from the pinned manifest. Linux is refused until its parity run has passed (see the W62 deployment gate).
+ * files differ from the pinned manifest. Linux runs only with the exact interpreter, runtime manifest and bridge its parity receipt
+ * names (criterion `detections-identical-max-delta-1e-6`, owner-accepted 22/10/2026, ADR-161); any other bytes are refused.
  */
 export async function createFaceWindowWorker(
   environment: NodeJS.ProcessEnv = process.env,
@@ -2205,6 +2212,15 @@ export async function createFaceWindowWorker(
 ) {
   if (!faceWorkerPlatformAccepted(platform)) {
     throw new DomainError('PERSISTENCE_NOT_CONFIGURED', `Face V9 detector has no passed parity receipt for platform ${platform}`)
+  }
+  // A receipt is valid only for the exact interpreter, runtime manifest and bridge bytes it names (win32's own receipt pins none).
+  const pinReasons = faceWorkerPinReasons(platform, {
+    pythonExecutableSha256: environment.APOLLO_V2_FACE_V9_PYTHON_SHA256?.trim() ?? '',
+    runtimeManifestSha256: environment.APOLLO_V2_FACE_V9_RUNTIME_MANIFEST_SHA256?.trim() ?? '',
+    bridgeSha256: environment.APOLLO_V2_FACE_V9_BRIDGE_SHA256?.trim() ?? '',
+  })
+  if (pinReasons.length > 0) {
+    throw new DomainError('PERSISTENCE_NOT_CONFIGURED', `Face V9 detector inputs differ from the parity receipt for platform ${platform}: ${pinReasons.join(', ')}`)
   }
   const required = (key: string) => {
     const value = environment[key]?.trim()

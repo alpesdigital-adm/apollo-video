@@ -18,6 +18,7 @@ import { createProjectLutSelectionInvalidations, parseProjectLutSelectionImpact 
 import { parseCommandArtifactInvalidation } from '../../domain/command-impact.ts'
 import { createApiAccessAuditContext, type ApiAccessAuditContext } from '../../domain/api-access-control.ts'
 import type { WorkspaceMemberRole } from '../../domain/workspace-member.ts'
+import { reconcileAfterConflict } from './idempotency-record-persistence.ts'
 
 const selectionInclude = Prisma.validator<Prisma.V2ProjectLutSelectionInclude>()({
   command: { include: { artifactInvalidations: true } },
@@ -299,7 +300,7 @@ export class PrismaProjectLutSelectionRepository implements ProjectLutSelectionR
     return hydrate(row, false)
   }
 
-  async readEffectiveForVersion(input: { workspaceId: string; projectId: string; projectVersionId: string }) {
+  async readEffectiveForVersion(input: { workspaceId: string; projectId: string; projectVersionId: string }): ReturnType<ProjectLutSelectionRepository['readEffectiveForVersion']> {
     const lineage = await this.client.$queryRaw<Array<{ selectionId: string }>>(Prisma.sql`
       WITH RECURSIVE lineage AS (
         SELECT "id", "parentVersionId", 0 AS depth
@@ -321,7 +322,16 @@ export class PrismaProjectLutSelectionRepository implements ProjectLutSelectionR
       LIMIT 1
     `)
     const selectionId = lineage[0]?.selectionId
-    if (!selectionId) return null
+    if (!selectionId) {
+      // A copy has no selection of its own until one is made on it: it carries the one its source had at the Version it was copied from, by reference
+      // (the source's rows are immutable), so the copy renders with the grade the original was delivered with.
+      const root = await this.client.v2ProjectVersion.findFirst({ where: { workspaceId: input.workspaceId, projectId: input.projectId, parentVersionId: null },
+        select: { forkedFromProjectId: true, forkedFromVersionId: true } })
+      if (root?.forkedFromProjectId && root.forkedFromVersionId) {
+        return this.readEffectiveForVersion({ workspaceId: input.workspaceId, projectId: root.forkedFromProjectId, projectVersionId: root.forkedFromVersionId })
+      }
+      return null
+    }
     const row = await this.client.v2ProjectLutSelection.findUnique({ where: { id: selectionId }, include: selectionInclude })
     if (!row || row.workspaceId !== input.workspaceId || row.projectId !== input.projectId) throw new DomainError('PERSISTENCE_CONFLICT', 'Effective project LUT selection disappeared')
     const result = hydrate(row, false)
@@ -393,13 +403,16 @@ export class PrismaProjectLutSelectionRepository implements ProjectLutSelectionR
         return hydrate(row, false)
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 })
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        const replay = await this.findIdempotent({ workspaceId: command.workspaceId, projectId: command.projectId, idempotencyKey: command.idempotencyKey })
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034' && serializationAttempt < 3) return this.commitOrReplay(input, serializationAttempt + 1)
+      if (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === 'P2002' || error.code === 'P2034')) {
+        const replay = await reconcileAfterConflict(
+          error,
+          () => this.findIdempotent({ workspaceId: command.workspaceId, projectId: command.projectId, idempotencyKey: command.idempotencyKey }),
+        )
         if (replay?.requestFingerprint === requestFingerprint) return replay.result
         if (replay) throw new DomainError('IDEMPOTENCY_PAYLOAD_MISMATCH', 'Idempotency key was used with another project LUT selection')
         throw new DomainError('VERSION_CONFLICT', 'Project LUT selection conflicted with another write')
       }
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034' && serializationAttempt < 3) return this.commitOrReplay(input, serializationAttempt + 1)
       throw error
     }
   }

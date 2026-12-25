@@ -1,5 +1,6 @@
 import type { EditorialCutEditPlan } from '../apply-editorial-cut-command.ts'
 import type { DirectedEditPlan } from '../../domain/director-run.ts'
+import type { EditorialPolicyResolutionV1 } from '../../domain/editorial-policy-resolution.ts'
 import type { FormatSubjectEvidenceV1 } from '../../domain/format-quality-critic.ts'
 import type { DirectorRunInheritance } from '../../domain/director-run-inheritance.ts'
 import type { RenderColorGradeV1 } from '../../domain/render-color-grade.ts'
@@ -99,6 +100,12 @@ export interface ProjectProxyRenderSource {
   uploadReceivedAt: string
   criticIssues: readonly Readonly<ProxyQualityIssue>[]
   /**
+   * ADR-160. The sealed policy resolution of the DirectorRun whose plan this is (its own, or the ancestor's reached through exception Commands).
+   * Absent for a plan no Director made (a cut of the source, a compile of an aggregate) and for a run born under an earlier resolution schema.
+   * The render worker checks the plan against it (`assertPlanHonorsResolution`), and the render's identity names it.
+   */
+  policyResolution?: Readonly<EditorialPolicyResolutionV1>
+  /**
    * W70 readiness. Present when `criticIssues` are the issues of a DirectorRun of an ANCESTOR Version, reached through exception Commands
    * only (a subtitle segment exception, a manual reframe): the Versions and Commands the Director's quality went through. Absent when the
    * Version is the Director's own (or has no Director run at all).
@@ -186,7 +193,20 @@ export interface ProjectProxyCompletionLease {
   readonly now: string
 }
 
+/** One output of a Version's State, as a caller that must request a proxy per output needs to name it. */
+export interface ProjectVersionOutput {
+  readonly variantId: string
+  /** The aspect ratio the output's sealed spec carries, or null when it carries none. */
+  readonly aspectRatio: string | null
+}
+
 export interface ProjectProxyRenderRepository {
+  /**
+   * The outputs of the State a Version sealed (ordered by stable variant id). A cheap read of the entry rows: it does not consume
+   * the Version (no verdict, no render source), it only says how many outputs there are and which. Optional: a repository without
+   * it makes `enqueueProjectProxyRenderAfterCommandService` enqueue exactly as `enqueueProjectProxyRenderService` does.
+   */
+  listVersionOutputs?(input: { workspaceId: string; projectId: string; projectVersionId: string }): Promise<readonly ProjectVersionOutput[]>
   /**
    * The operation already admitted for exactly this Version and pre-render input hash (a render, or a render carried from an earlier Version),
    * or null. Optional: a repository without it simply never short-circuits an enqueue.

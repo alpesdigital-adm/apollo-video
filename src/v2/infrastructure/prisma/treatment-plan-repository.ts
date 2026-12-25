@@ -4,10 +4,12 @@ import type { PersistedTreatmentPlan, TreatmentPlanRepository } from '../../appl
 import type { ApiAccessAuditContext } from '../../domain/api-access-control.ts'
 import { calculateCanonicalHash, stableSerialize } from '../../domain/canonical-hash.ts'
 import { DomainError } from '../../domain/errors.ts'
+import { OBJECTIVE_REQUIRED_REASON } from '../../domain/editorial-request.ts'
 import { resolveStrategicObjective } from '../../domain/strategic-objective.ts'
 import { validateTreatmentPlan, type TreatmentPlan } from '../../domain/treatment-plan.ts'
 import { getV2PostgresClient } from '../prisma-postgres/client.ts'
 import { externalActorAuditData, hydrateExternalActorAudit } from './external-actor-audit.ts'
+import { reconcileAfterConflict } from './idempotency-record-persistence.ts'
 
 function policyEvidence(row: { id: string; kind: string; schemaVersion: number; contentJson: string; contentHash: string }) {
   try {
@@ -63,7 +65,11 @@ export class PrismaTreatmentPlanRepository implements TreatmentPlanRepository {
       where: { id: input.projectVersionId, workspaceId: input.workspaceId, projectId: input.projectId, policiesSnapshotId: input.policySnapshotId },
       include: { project: { select: { objective: true } }, policiesSnapshot: true },
     })
-    if (!row?.project.objective) return null
+    if (!row) return null
+    // The project exists and states no objective: that is a precondition the owner can meet, not a project that is not there.
+    if (!row.project.objective) {
+      throw new DomainError('PRECONDITION_REQUIRED', 'The project has no strategic objective, and a treatment plan is judged against the rubric of one', { reason: OBJECTIVE_REQUIRED_REASON })
+    }
     return Object.freeze({
       workspaceId: row.workspaceId,
       projectId: row.projectId,
@@ -130,8 +136,11 @@ export class PrismaTreatmentPlanRepository implements TreatmentPlanRepository {
         return Object.freeze({ value: hydrate(row), replayed: false })
       } catch (error) {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034' && attempt < 2) continue
-        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-          const replay = await this.findIdempotent({ workspaceId: value.workspaceId, projectId: value.projectId, createdByClientId: value.createdByClientId, idempotencyKey: value.idempotencyKey, actorContextHash: authenticationAudit.contextHash })
+        if (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === 'P2002' || error.code === 'P2034')) {
+          const replay = await reconcileAfterConflict(
+            error,
+            () => this.findIdempotent({ workspaceId: value.workspaceId, projectId: value.projectId, createdByClientId: value.createdByClientId, idempotencyKey: value.idempotencyKey, actorContextHash: authenticationAudit.contextHash }),
+          )
           if (replay && replay.requestFingerprint === value.requestFingerprint) return Object.freeze({ value: replay, replayed: true })
         }
         throw error

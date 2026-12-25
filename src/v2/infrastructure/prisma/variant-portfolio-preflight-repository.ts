@@ -31,6 +31,7 @@ import { batchActorAuditData, hydrateBatchActorAudit } from './batch-actor-audit
 import {
   hydrateCompatibilityGraphRow,
 } from './compatibility-graph-repository.ts'
+import { reconcileAfterConflict } from './idempotency-record-persistence.ts'
 
 function isPrismaCode(error: unknown, code: string): boolean {
   return typeof error === 'object' &&
@@ -311,7 +312,7 @@ async function assertCreationContext(
     readonly Readonly<ProductionBatchVariant>[]
   >(batch.variantsJson, 'production batch variants')
   if (
-    batch.objective !== run.objective ||
+    (batch.objective !== null && batch.objective !== run.objective) ||
     variants.length !== run.batchVariantCount ||
     Math.max(
       0,
@@ -433,7 +434,7 @@ implements VariantPortfolioPreflightRepository {
       ))
     return Object.freeze({
       projectId: batch.projectId,
-      objective: batch.objective,
+      ...(batch.objective !== null ? { objective: batch.objective } : {}),
       compatibilityGraph: hydrateCompatibilityGraphRow(graph),
       batchVariantCount: variants.length,
       budgetRemainingMinorUnits: Math.max(
@@ -556,13 +557,16 @@ implements VariantPortfolioPreflightRepository {
       if (isPrismaCode(error, 'P2034') && attempt < 3) {
         return this.create(record, attempt + 1)
       }
-      if (isPrismaCode(error, 'P2002')) {
-        const replay = await this.findCreateReplay({
-          workspaceId: record.run.workspaceId,
-          actorClientId: record.run.createdByClientId,
-          actorContextHash: record.authenticationAudit.contextHash,
-          idempotencyKey: record.idempotencyKey,
-        })
+      if (isPrismaCode(error, 'P2002') || isPrismaCode(error, 'P2034')) {
+        const replay = await reconcileAfterConflict(
+          error,
+          () => this.findCreateReplay({
+            workspaceId: record.run.workspaceId,
+            actorClientId: record.run.createdByClientId,
+            actorContextHash: record.authenticationAudit.contextHash,
+            idempotencyKey: record.idempotencyKey,
+          }),
+        )
         if (replay) {
           if (
             replay.requestFingerprint !== record.requestFingerprint

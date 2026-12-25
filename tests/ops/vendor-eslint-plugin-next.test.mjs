@@ -25,7 +25,7 @@ test('all vendored rules and ESLint configurations retain official upstream byte
 test('packed dependency contains the same vendored package bytes', () => {
   const unpack = mkdtempSync(path.join(tmpdir(), 'apollo-next-plugin-pack-'))
   try {
-    const tarball = new URL('../../tools/vendor/next-eslint-plugin-next-16.3.6-apollo.2.tgz', import.meta.url)
+    const tarball = new URL('../../tools/vendor/next-eslint-plugin-next-16.3.6-apollo.3.tgz', import.meta.url)
     execFileSync('tar', ['-xzf', '-'], {
       cwd: unpack,
       input: readFileSync(tarball),

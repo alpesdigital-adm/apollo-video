@@ -305,7 +305,7 @@ async function ensureDirectorSource(client, { workspaceId, clientId, createdAt }
  * `seedFinalExportChain` hangs its proxy and final-export rows off.
  */
 export async function seedDirectedProject(client, {
-  workspaceId, clientId, credentialId, environment = 'production', projectId, suffix, words,
+  workspaceId, clientId, credentialId, environment = 'production', projectId, suffix, words, segments, directed: runDirector = true,
 }) {
   const actor = testActor({ workspaceId, clientId, credentialId, environment })
   const now = Date.now()
@@ -319,7 +319,8 @@ export async function seedDirectedProject(client, {
   const transcript = createMediaTranscript({
     language: 'pt-BR', text: observedText,
     words: observedWords,
-    segments: [{ id: 0, start: observedWords[0].start, end: observedWords.at(-1).end, text: observedText }],
+    // `segments` (the segments of the same words, in order) replace the single segment that holds them all: a test about passages needs sentences.
+    segments: segments ?? [{ id: 0, start: observedWords[0].start, end: observedWords.at(-1).end, text: observedText }],
     provider: 'controlled', model: 'dashboard-fixture-v1',
   })
   await client.v2ProjectMediaAsset.create({ data: {
@@ -351,6 +352,10 @@ export async function seedDirectedProject(client, {
     selection: { mode: 'none' }, actor: { type: 'system', id: 'w34-w35-dashboard-fixture' },
     idempotencyKey: id('lut-none'), reason: 'Keep the dashboard fixture colorimetrically neutral.',
   })
+  // `directed: false` stops at the Version the Director would direct: a suite about the request the Director reads runs it itself.
+  if (!runDirector) {
+    return Object.freeze({ projectId, source, head: noLut, versions: Object.freeze({ base: base.version.id, lut: noLut.version.id }) })
+  }
   const directed = await runProjectDirectorService({
     repository: new PrismaDirectorRunRepository(client), clock: () => new Date(), createEventId: randomUUID,
     compileBrief: createEvidenceBoundBriefCompiler(),

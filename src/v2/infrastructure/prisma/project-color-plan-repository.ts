@@ -30,6 +30,7 @@ import type { WorkspaceMemberRole } from '../../domain/workspace-member.ts'
 import { getV2PostgresClient } from '../prisma-postgres/client.ts'
 import { readPersistedOperationalOutputBundleV3 } from './output-state-consumption.ts'
 import { commitProjectVersionWithOutputState, settleDeferredOutputGuards } from './project-version-commit.ts'
+import { reconcileAfterConflict } from './idempotency-record-persistence.ts'
 
 const colorPlanInclude = Prisma.validator<Prisma.V2ProjectColorPlanInclude>()({
   command: { include: { artifactInvalidations: true } },
@@ -368,7 +369,7 @@ export class PrismaProjectColorPlanRepository implements ProjectColorPlanReposit
     return hydrate(row, false)
   }
 
-  async readEffectiveForVersion(input: { workspaceId: string; projectId: string; projectVersionId: string }) {
+  async readEffectiveForVersion(input: { workspaceId: string; projectId: string; projectVersionId: string }): ReturnType<ProjectColorPlanRepository['readEffectiveForVersion']> {
     const lineage = await this.client.$queryRaw<Array<{ colorPlanId: string }>>(Prisma.sql`
       WITH RECURSIVE lineage AS (
         SELECT "id", "parentVersionId", 0 AS depth
@@ -390,7 +391,15 @@ export class PrismaProjectColorPlanRepository implements ProjectColorPlanReposit
       LIMIT 1
     `)
     const colorPlanId = lineage[0]?.colorPlanId
-    if (!colorPlanId) return null
+    if (!colorPlanId) {
+      // A copy carries the ColorPlan its source had at the Version it was copied from, by reference, until one is made on it.
+      const root = await this.client.v2ProjectVersion.findFirst({ where: { workspaceId: input.workspaceId, projectId: input.projectId, parentVersionId: null },
+        select: { forkedFromProjectId: true, forkedFromVersionId: true } })
+      if (root?.forkedFromProjectId && root.forkedFromVersionId) {
+        return this.readEffectiveForVersion({ workspaceId: input.workspaceId, projectId: root.forkedFromProjectId, projectVersionId: root.forkedFromVersionId })
+      }
+      return null
+    }
     const row = await this.client.v2ProjectColorPlan.findUnique({ where: { id: colorPlanId }, include: colorPlanInclude })
     if (!row || row.workspaceId !== input.workspaceId || row.projectId !== input.projectId) {
       throw new DomainError('PERSISTENCE_CONFLICT', 'Effective project ColorPlan disappeared')
@@ -495,14 +504,17 @@ export class PrismaProjectColorPlanRepository implements ProjectColorPlanReposit
         return hydrate(row, false)
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 30_000 })
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        const replay = await this.findIdempotent({ workspaceId: command.workspaceId, projectId: command.projectId, idempotencyKey: command.idempotencyKey })
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034' && serializationAttempt < 3) {
+        return this.commitOrReplay(input, serializationAttempt + 1)
+      }
+      if (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === 'P2002' || error.code === 'P2034')) {
+        const replay = await reconcileAfterConflict(
+          error,
+          () => this.findIdempotent({ workspaceId: command.workspaceId, projectId: command.projectId, idempotencyKey: command.idempotencyKey }),
+        )
         if (replay?.requestFingerprint === requestFingerprint) return replay.result
         if (replay) throw new DomainError('IDEMPOTENCY_PAYLOAD_MISMATCH', 'Idempotency key was used with another project ColorPlan')
         throw new DomainError('VERSION_CONFLICT', 'Project ColorPlan conflicted with another write')
-      }
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034' && serializationAttempt < 3) {
-        return this.commitOrReplay(input, serializationAttempt + 1)
       }
       throw error
     }
