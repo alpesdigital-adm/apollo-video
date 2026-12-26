@@ -87,6 +87,20 @@ test('a face the veto detector finds under the measured caption is a hard overla
   assert.deepEqual(codes(evaluateCaptionPixels({ plan, samples: [sample(115, inside, { faceBoxes: far })], faceVeto: 'ran' })), [])
 })
 
+test('W70: an eyes, nose or mouth zone found under the measured caption is a hard overlap; elsewhere, or absent, it changes nothing', () => {
+  const under = [{ x: inside.x + 0.05, y: inside.y, width: 0.1, height: inside.height }]
+  const overlap = evaluateCaptionPixels({ plan, samples: [sample(115, inside, { featureZones: under })], faceVeto: 'ran' })
+  assert.deepEqual(codes(overlap), [['SUBTITLE_FACE_OVERLAP_IN_PIXELS', 'hard']])
+  assert.match(overlap[0].message, /eyes, nose or mouth zone/)
+  assert.equal(overlap[0].cueId, 'cue-1')
+  const far = [{ x: 0.05, y: 0.05, width: 0.1, height: 0.1 }]
+  assert.deepEqual(codes(evaluateCaptionPixels({ plan, samples: [sample(115, inside, { featureZones: far })], faceVeto: 'ran' })), [])
+  assert.deepEqual(codes(evaluateCaptionPixels({ plan, samples: [sample(115, inside, { featureZones: [] })], faceVeto: 'ran' })), [])
+  // a zone is not a box: a zone under the caption blocks even when the face boxes found are elsewhere
+  assert.deepEqual(codes(evaluateCaptionPixels({ plan, samples: [sample(115, inside, { faceBoxes: far, featureZones: under })], faceVeto: 'ran' })),
+    [['SUBTITLE_FACE_OVERLAP_IN_PIXELS', 'hard']])
+})
+
 test('a measurement that failed is reported as unavailable for every drawn cue - never as a pass', () => {
   const failed = evaluateCaptionPixels({ plan, samples: [], faceVeto: 'unavailable', measurementFailed: true })
   assert.deepEqual(codes(failed), [['FACE_PIXEL_CHECK_UNAVAILABLE', 'warning']])

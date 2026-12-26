@@ -3,6 +3,8 @@ import { DomainError } from './errors.ts'
 import type { NormalizedBounds } from './output-spec.ts'
 import { FACE_EVIDENCE_POLICY, FACE_EVIDENCE_POLICY_SHA256, maxSampleGapFrames } from './face-evidence-policy.ts'
 import type { FaceEvidenceSample, FaceEvidenceStream } from './face-evidence-stream.ts'
+import type { FaceLandmarkClearanceEvidence } from './face-landmark-evidence.ts'
+import { FACE_LANDMARK_POLICY_SHA256 } from './face-landmarks.ts'
 
 /**
  * Is the caption area free of faces during a cue? Three states, and the default is the safe one.
@@ -28,13 +30,18 @@ export type FaceClearanceOccupant = Readonly<{
   timelineFrame: number; confidence: number
   boxXYXY: readonly [number, number, number, number]
   dilatedXYXY: readonly [number, number, number, number]
+  /** `landmark-zones` only: the protected zone that overlaps the area, or null when the box has no landmark zone (fail-closed). */
+  zoneXYXY?: readonly [number, number, number, number] | null
 }>
+export type FaceClearanceGeometry = 'observed-box' | 'landmark-zones'
 export type FaceCaptionClearance = Readonly<{
   schemaVersion: 'face-caption-clearance/v1'
-  /** The observed detector box, separately identified from the default expanded box. */
-  geometry?: 'observed-box'
+  /** The observed detector box, or the landmark zones inside it, separately identified from the default expanded box. */
+  geometry?: FaceClearanceGeometry
   policySha256: string
   streamHash: string
+  /** `landmark-zones` only: the landmark evidence the answer depends on. */
+  landmarkStreamHash?: string
   cue: Readonly<{ startFrame: number; endFrame: number }>
   state: FaceClearanceState
   reasons: readonly string[]
@@ -106,10 +113,14 @@ export function evaluateFaceCaptionClearance(input: Readonly<{
   stream: FaceEvidenceStream
   cue: Readonly<{ startFrame: number; endFrame: number }>
   area: readonly CaptionAreaRange[]
-  geometry?: 'observed-box'
+  geometry?: FaceClearanceGeometry
+  /** Required for `landmark-zones`; without it every box touching the area is an occupant (the box-only answer). */
+  landmarks?: FaceLandmarkClearanceEvidence | null
 }>): FaceCaptionClearance {
   const { stream, cue, area } = input
   validateInput(stream, cue, area)
+  const landmarkMode = input.geometry === 'landmark-zones'
+  const landmarks = landmarkMode && input.landmarks && input.landmarks.policySha256 === FACE_LANDMARK_POLICY_SHA256 ? input.landmarks : null
   const policy = FACE_EVIDENCE_POLICY.clearance
   const maxGap = maxSampleGapFrames(stream.timelineFps)
   const samples = stream.samples
@@ -136,11 +147,20 @@ export function evaluateFaceCaptionClearance(input: Readonly<{
     for (const detection of sample.detections) {
       if (detection.confidence < policy.scoreMin) continue
       const dilated = dilateFaceBox(detection.boxXYXY, { width: sample.frameWidth, height: sample.frameHeight })
-      const tested = input.geometry === 'observed-box' ? detection.boxXYXY : dilated
-      if (rects.some((range) => overlapsClosed(tested, range.bounds))) {
+      const tested = input.geometry === 'observed-box' || landmarkMode ? detection.boxXYXY : dilated
+      if (!rects.some((range) => overlapsClosed(tested, range.bounds))) continue
+      if (landmarkMode) {
+        // Inside a face box a caption is allowed only over what the regressor placed no eye, nose or mouth on, for THIS sample.
+        const zone = landmarks?.zonesByFrame.get(sample.timelineFrame)?.find((entry) =>
+          entry.boxXYXY.length === detection.boxXYXY.length && entry.boxXYXY.every((value, index) => value === detection.boxXYXY[index]))?.zoneXYXY ?? null
+        if (zone !== null && !rects.some((range) => overlapsClosed(zone, range.bounds))) continue
+        reasons.add(zone === null ? 'LANDMARK_EVIDENCE_MISSING' : 'LANDMARK_ZONE_OVERLAPS_AREA')
         found.push(Object.freeze({ timelineFrame: sample.timelineFrame, confidence: detection.confidence,
-          boxXYXY: detection.boxXYXY, dilatedXYXY: Object.freeze(dilated) }))
+          boxXYXY: detection.boxXYXY, dilatedXYXY: Object.freeze(dilated), zoneXYXY: zone }))
+        continue
       }
+      found.push(Object.freeze({ timelineFrame: sample.timelineFrame, confidence: detection.confidence,
+        boxXYXY: detection.boxXYXY, dilatedXYXY: Object.freeze(dilated) }))
     }
     return found
   }
@@ -187,7 +207,8 @@ export function evaluateFaceCaptionClearance(input: Readonly<{
 
   const body = {
     schemaVersion: 'face-caption-clearance/v1' as const,
-    ...(input.geometry === 'observed-box' ? { geometry: input.geometry } : {}),
+    ...(input.geometry === 'observed-box' || landmarkMode ? { geometry: input.geometry } : {}),
+    ...(landmarkMode ? { landmarkStreamHash: landmarks?.streamHash ?? 'none' } : {}),
     policySha256: FACE_EVIDENCE_POLICY_SHA256,
     streamHash: stream.streamHash,
     cue: Object.freeze({ startFrame: cue.startFrame, endFrame: cue.endFrame }),

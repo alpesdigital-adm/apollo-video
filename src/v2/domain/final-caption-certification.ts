@@ -177,9 +177,19 @@ export type FinalPixelCheck = Readonly<{
   /** `failed`: the critic could not take its measurement (as opposed to measuring and finding a disagreement). */
   measurement: 'completed' | 'failed'
   issues: readonly Readonly<CaptionPixelIssueV1>[]
+  /**
+   * W70. The critic ran with a face-landmark veto over the delivered frames. A cue certified inside a face box by landmark zones is
+   * confirmed only by such a critic; absent or false, that cue is refused.
+   */
+  landmarkVetoRan?: boolean
 }>
 
-type CaptionCertificationKind = typeof FINAL_CAPTION_CERTIFICATION_POLICY.burnedCue.certifiedBy[number]
+/**
+ * W70. Not part of `FINAL_CAPTION_CERTIFICATION_POLICY` (its hash is in the identity of every render): a plan decided with
+ * `faceLandmarkClearance: 'landmark-zones'` may use it, and only with the landmark pixel veto. Adopting it by default is a new policy version.
+ */
+export const LANDMARK_CERTIFICATION_KIND = 'landmark-face-clearance' as const
+type CaptionCertificationKind = typeof FINAL_CAPTION_CERTIFICATION_POLICY.burnedCue.certifiedBy[number] | typeof LANDMARK_CERTIFICATION_KIND
 
 export type FinalBurnedCueV1 = Readonly<{
   cueId: string
@@ -280,7 +290,8 @@ export function certifyFinalCaptions(input: Readonly<{
         const assessment = decision.bandAssessments?.[decision.anchor]
         const evaluations = assessment?.face.evaluations ?? []
         const certified = assessment?.face.state === 'free-certified' && evaluations.length > 0 && evaluations.every((evaluation) =>
-          evaluation.state === 'free-certified' && FINAL_CAPTION_CERTIFICATION_POLICY.burnedCue.certifiedBy.some((kind) => kind === evaluation.kind))
+          evaluation.state === 'free-certified' && (FINAL_CAPTION_CERTIFICATION_POLICY.burnedCue.certifiedBy.some((kind) => kind === evaluation.kind) ||
+            (evaluation.kind === LANDMARK_CERTIFICATION_KIND && anchorPlan.policy.faceLandmarkClearance === 'landmark-zones')))
         if (!certified) {
           failures.push(`Cue ${decision.cueId} is placed on the ${decision.anchor} band, which is not free-certified on the final canvas`)
           continue
@@ -296,6 +307,10 @@ export function certifyFinalCaptions(input: Readonly<{
         }))
       }
     }
+  }
+  const landmarkCertified = burned.filter((cue) => cue.evaluationKinds.includes(LANDMARK_CERTIFICATION_KIND))
+  if (landmarkCertified.length > 0 && input.pixelCheck?.landmarkVetoRan !== true) {
+    failures.push(`${landmarkCertified.length} cue(s) are certified inside a face box by landmark zones, and the pixel critic did not run its landmark veto on the delivered frames`)
   }
   let pixelCritic: FinalCaptionCertificationReceiptV1['pixelCritic']
   const pixelWarnings: { code: string; cueId: string | null; startFrame: number; endFrame: number }[] = []
