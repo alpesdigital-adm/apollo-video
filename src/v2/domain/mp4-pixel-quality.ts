@@ -30,6 +30,21 @@ export const MP4_PIXEL_CRITIC_POLICY = Object.freeze({
     minInkPixels: 40,
     /** A small caption component needs support from a larger component on the same or an adjacent text row. */
     isolatedCaptionComponents: 'connected-with-row-support/v1' as const,
+    /**
+     * W70. Two independent encodes of moving content never agree to the pixel: the residue between the delivered file and its control is
+     * not ink, yet it passes every rule above once it is wide and tall enough. A pixel therefore counts as ink only if it also lies in the
+     * FOOTPRINT of the overlay: the same overlay drawn by the same libass on a flat canvas (`layerBackgroundLevel` in RGB), where no video
+     * content exists to disagree about. The footprint is the layer pixels that differ from that backdrop by more than
+     * `lumaThresholdLevels`, grown by `footprintGrowthPixels` because the glyph and box edges are anti-aliased against the video in the
+     * delivered file and against grey in the layer. A caption that really is clipped or drawn outside the safe area is clipped or drawn
+     * there in its layer too, so it is still measured, still touches the edge and still fails; only differences away from the drawn
+     * overlay stop counting. Nothing above (threshold, neighbours, minimum size, row support) is relaxed.
+     */
+    attribution: Object.freeze({
+      id: 'overlay-layer-footprint/v1' as const,
+      layerBackgroundLevel: 128,
+      footprintGrowthPixels: 2,
+    }),
   }),
   faceMarginPixels: 0,
   safeArea: Object.freeze({
@@ -345,7 +360,7 @@ export type Mp4DecodeReceipt = Readonly<{
   stderrSha256: string
   ffmpegBinarySha256: string | null
 }>
-export type Mp4ControlReceipt = Readonly<{ kind: 'captions-off' | 'cta-off' | 'overlays-off'; sha256: string; byteSize: number; frameCount: number }>
+export type Mp4ControlReceipt = Readonly<{ kind: 'captions-off' | 'cta-off' | 'overlays-off' | 'captions-layer' | 'cta-layer'; sha256: string; byteSize: number; frameCount: number }>
 export type Mp4OracleReceipt = Readonly<{
   protocol: string
   models: ReturnType<typeof pixelOracleModelPins>

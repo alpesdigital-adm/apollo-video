@@ -158,15 +158,22 @@ export async function renderOutput({ renderer, spec, planned, sourcePath, kind }
   const cue = { ...TIMELINE.cue }
   const cta = { id: TIMELINE.cta.id, kind: 'cta', desiredActionRef: { schemaVersion: 'desired-action-ref/v1', id: 'action-w67', actionHash: 'a'.repeat(64), action: {} },
     startFrame: TIMELINE.cta.startFrame, endFrame: TIMELINE.cta.endFrame, text: spec.ctaText }
-  const withCaptions = kind === 'delivered' || kind === 'cta-off'
-  const withCta = kind === 'delivered' || kind === 'captions-off'
-  return renderer.render({
+  const layer = kind === 'captions-layer' ? 'captions' : kind === 'cta-layer' ? 'cta' : null
+  // A layer is made from the full input of the delivered file (what the worker hands over); the others drop an overlay.
+  const withCaptions = kind === 'delivered' || kind === 'cta-off' || layer !== null
+  const withCta = kind === 'delivered' || kind === 'captions-off' || layer !== null
+  const input = {
     operationId: `${spec.id}-${kind}`, renderKind: 'proxy',
     sources: [{ artifactId: 'source-1', path: sourcePath, mediaType: 'video', colorPipelineCompilation: colorCompilation('source-1') }],
     lutPaths: {}, clips: TIMELINE.clips, audioTimelineHash: createEditorialAudioTimelineHash({ fps: TIMELINE.fps, clips: TIMELINE.clips }),
     fps: TIMELINE.fps, format: spec.format, subtitleCues: withCaptions ? [cue] : [], ...(withCta ? { ctaOverlays: [cta] } : {}),
     placementPlan: planned.placementPlan, reframePlan: planned.reframePlan,
-  })
+  }
+  if (layer) {
+    const rendered = await renderer.renderOverlayLayer({ ...input, overlay: layer })
+    return { outputPath: rendered.outputPath, frameCount: rendered.frameCount }
+  }
+  return renderer.render(input)
 }
 
 export function createRenderer({ workRoot, ffmpegPath }) {

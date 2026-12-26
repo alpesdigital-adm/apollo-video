@@ -3,7 +3,7 @@ import test from 'node:test'
 
 import { calculateCanonicalHash } from '../../src/v2/domain/canonical-hash.ts'
 import {
-  boxOf, clipToCanvas, countPackedMaskInRect, iou, measureInk, measureSubject, packMask, pixelRectOf, projectSourceBox, rawLumaChangedPixels,
+  boxOf, clipToCanvas, countPackedMaskInRect, iou, measureInk, measureSubject, overlayLayerFootprint, packMask, pixelRectOf, projectSourceBox, rawLumaChangedPixels,
   registrationFacts, visibleFractionOf,
 } from '../../src/v2/domain/mp4-pixel-geometry.ts'
 import {
@@ -96,6 +96,8 @@ function frame(width, height, fill) {
   data.fill(fill)
   return data
 }
+/** A footprint that attributes every pixel to the overlay: the measurement of the changed pixels alone, as before W70. */
+const everywhere = (width, height) => new Uint8Array(width * height).fill(1)
 function paint(data, width, x0, y0, x1, y1, value) {
   for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) data.fill(value, (y * width + x) * 3, (y * width + x) * 3 + 3)
 }
@@ -106,20 +108,20 @@ test('ink: a painted block above the luma threshold is ink, an isolated pixel an
   const delivered = frame(width, height, 100)
   paint(delivered, width, 10, 20, 50, 30, 230)
   delivered.fill(230, (5 * width + 70) * 3, (5 * width + 70) * 3 + 3)
-  const measured = measureInk(delivered, control, width, height)
+  const measured = measureInk(delivered, control, width, height, everywhere(width, height))
   assert.equal(measured.facts.pixels, 400)
   assert.deepEqual(measured.facts.bbox, { x0: 10, y0: 20, x1: 49, y1: 29 })
   assert.equal(measured.facts.touchesCanvasEdge, false)
   assert.equal(countPackedMaskInRect(packMask(measured.mask), width, { x0: 0, y0: 0, x1: 30, y1: 25 }), 20 * 5)
   const faint = frame(width, height, 100)
   paint(faint, width, 10, 20, 50, 30, 100 + MP4_PIXEL_CRITIC_POLICY.ink.lumaThresholdLevels)
-  assert.equal(measureInk(faint, control, width, height).facts.pixels, 0, 'a change of exactly the threshold is not ink')
+  assert.equal(measureInk(faint, control, width, height, everywhere(width, height)).facts.pixels, 0, 'a change of exactly the threshold is not ink')
   const edge = frame(width, height, 100)
   paint(edge, width, 0, 20, 30, 30, 230)
-  assert.equal(measureInk(edge, control, width, height).facts.touchesCanvasEdge, true)
+  assert.equal(measureInk(edge, control, width, height, everywhere(width, height)).facts.touchesCanvasEdge, true)
   const tiny = frame(width, height, 100)
   paint(tiny, width, 10, 10, 15, 15, 230)
-  assert.equal(measureInk(tiny, control, width, height).facts.pixels, 0, 'fewer than the minimum surviving pixels: the overlay is absent')
+  assert.equal(measureInk(tiny, control, width, height, everywhere(width, height)).facts.pixels, 0, 'fewer than the minimum surviving pixels: the overlay is absent')
   assert.equal(rawLumaChangedPixels(delivered, control, width, height, 40), 401)
 })
 
@@ -140,13 +142,126 @@ test('caption ink discards detached compression specks while keeping accents and
   paint(delivered, width, 18, 57, 20, 60, 230)
   paint(delivered, width, 20, 10, 22, 13, 230)
   paint(delivered, width, 68, 30, 78, 37, 230)
-  const measure = (overlay) => packMask(measureInk(delivered, control, width, height, MP4_PIXEL_CRITIC_POLICY.ink, overlay).mask)
+  const measure = (overlay) => packMask(measureInk(delivered, control, width, height, everywhere(width, height), MP4_PIXEL_CRITIC_POLICY.ink, overlay).mask)
   const covered = (mask, x0, y0, x1, y1) => countPackedMaskInRect(mask, width, { x0, y0, x1, y1 })
   assert.equal(covered(measure('cta'), 20, 10, 22, 13), 6)
   const captions = measure('caption')
   assert.equal(covered(captions, 20, 10, 22, 13), 0)
   assert.equal(covered(captions, 18, 57, 20, 60), 6)
   assert.equal(covered(captions, 68, 30, 78, 37), 70)
+})
+
+// ---- W70: ink must lie where the overlay is drawn ----------------------------------------------------------------------------
+// r3 of 26/12 blocked a 9:16 preview at frames 385-386 with INK_CLIPPED_BY_CANVAS / INK_OUTSIDE_SAFE_AREA although the caption sat at
+// x 155-383, y 818-845: the two encodes (delivered, captions-off) disagreed on a 6 px strip of the presenter's moving hand at the left edge,
+// and a residue component of 40 px or more is "supported" ink, so it joined the caption's bounding box.
+const BACKDROP = MP4_PIXEL_CRITIC_POLICY.ink.attribution.layerBackgroundLevel
+const CAPTION_BLOCK = Object.freeze({ x0: 155, y0: 818, x1: 383, y1: 845 })
+/** The overlay alone, as the renderer draws it: a flat canvas with the caption painted where libass puts it. */
+function layerOf(width, height, blocks) {
+  const layer = frame(width, height, BACKDROP)
+  for (const [x0, y0, x1, y1, value] of blocks) paint(layer, width, x0, y0, x1, y1, value)
+  return layer
+}
+const blockOf = ({ x0, y0, x1, y1 }, value = 255) => [x0, y0, x1, y1, value]
+/** The delivered frame and its separately encoded control: same content except the residue strip, plus the caption on the delivered one. */
+function encodes({ width, height, captionBlocks, residue }) {
+  const control = frame(width, height, 100)
+  const delivered = frame(width, height, 100)
+  for (const [x0, y0, x1, y1, value] of residue) paint(delivered, width, x0, y0, x1, y1, value)
+  for (const [x0, y0, x1, y1, value] of captionBlocks) paint(delivered, width, x0, y0, x1, y1, value)
+  return { delivered, control }
+}
+const HAND_RESIDUE = Object.freeze([[0, 600, 6, 900, 180]])
+
+test('footprint of an overlay layer: what differs from the flat backdrop by more than the ink threshold, grown by the policy, never past the canvas', () => {
+  const width = 100, height = 80
+  const policy = MP4_PIXEL_CRITIC_POLICY.ink
+  const grown = policy.attribution.footprintGrowthPixels
+  const layer = layerOf(width, height, [[10, 20, 30, 30, 255]])
+  const footprint = overlayLayerFootprint(layer, width, height)
+  const covered = (x0, y0, x1, y1) => { let count = 0; for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) count += footprint[y * width + x]; return count }
+  assert.equal(covered(10 - grown, 20 - grown, 30 + grown, 30 + grown), (20 + 2 * grown) * (10 + 2 * grown), 'the drawn block and its growth, nothing else')
+  assert.equal(covered(0, 0, width, height), (20 + 2 * grown) * (10 + 2 * grown))
+  const faint = overlayLayerFootprint(layerOf(width, height, [[10, 20, 30, 30, BACKDROP + policy.lumaThresholdLevels]]), width, height)
+  assert.equal(faint.reduce((total, value) => total + value, 0), 0, 'a layer pixel that is not ink by the ink rule does not attribute anything')
+  const atEdge = overlayLayerFootprint(layerOf(width, height, [[0, 20, 30, 30, 255]]), width, height)
+  assert.equal(atEdge[25 * width], 1)
+  assert.equal(atEdge[25 * width + 30 + grown - 1], 1)
+  assert.equal(atEdge[25 * width + 30 + grown], 0)
+  assert.equal(atEdge.length, width * height, 'the growth is clipped to the canvas')
+})
+
+test('W70 codec residue away from the caption no longer joins its ink; the same frame measured the old way is what blocked r3', () => {
+  const width = CANVAS.width, height = CANVAS.height
+  const { delivered, control } = encodes({ width, height, captionBlocks: [blockOf(CAPTION_BLOCK)], residue: HAND_RESIDUE })
+  const footprint = overlayLayerFootprint(layerOf(width, height, [blockOf(CAPTION_BLOCK)]), width, height)
+  // Before: the residue is a 6 x 300 component, far over the 40 px minimum, so it is "supported" and enters the bounding box.
+  const before = measureInk(delivered, control, width, height, everywhere(width, height), MP4_PIXEL_CRITIC_POLICY.ink, 'caption')
+  assert.deepEqual(before.facts.bbox, { x0: 0, y0: 600, x1: 382, y1: 899 })
+  assert.equal(before.facts.touchesCanvasEdge, true)
+  const blocked = evaluate(facts(385, { caption: before.facts, inkDensity: 0.05 }))
+  assert.equal(blocked.checks.canvasClipping.code, 'INK_CLIPPED_BY_CANVAS_IN_PIXELS')
+  assert.equal(blocked.checks.safeArea.code, 'INK_OUTSIDE_SAFE_AREA_IN_PIXELS')
+  // After: only what the layer says is drawn counts; it is exactly the caption.
+  const after = measureInk(delivered, control, width, height, footprint, MP4_PIXEL_CRITIC_POLICY.ink, 'caption')
+  assert.deepEqual(after.facts.bbox, { x0: 155, y0: 818, x1: 382, y1: 844 })
+  assert.equal(after.facts.pixels, (383 - 155) * (845 - 818))
+  assert.equal(after.facts.touchesCanvasEdge, false)
+  const passed = evaluate(facts(385, { caption: after.facts, inkDensity: 0.05 }))
+  assert.equal(passed.checks.canvasClipping.verdict, 'pass')
+  assert.equal(passed.checks.safeArea.verdict, 'pass')
+  // Nothing was loosened to get there: the same rules measured the same pixels, and an overlay with no layer is no ink at all.
+  assert.equal(MP4_PIXEL_CRITIC_POLICY.ink.lumaThresholdLevels, 40)
+  assert.equal(MP4_PIXEL_CRITIC_POLICY.ink.minInkPixels, 40)
+  assert.equal(MP4_PIXEL_CRITIC_POLICY.safeArea.segmentationTolerancePixels, 2)
+  assert.equal(measureInk(delivered, control, width, height, null, MP4_PIXEL_CRITIC_POLICY.ink, 'caption').facts.pixels, 0)
+})
+
+test('W70 a caption that really is cut by the canvas or drawn outside the safe area is still measured there and still blocks', () => {
+  const width = CANVAS.width, height = CANVAS.height
+  const measureOf = (block, residue = HAND_RESIDUE) => {
+    const { delivered, control } = encodes({ width, height, captionBlocks: [blockOf(block)], residue })
+    const footprint = overlayLayerFootprint(layerOf(width, height, [blockOf(block)]), width, height)
+    return measureInk(delivered, control, width, height, footprint, MP4_PIXEL_CRITIC_POLICY.ink, 'caption').facts
+  }
+  // Cut by the left edge: the layer is cut in the same place, so the ink touches x = 0 and the bbox reaches it.
+  const cut = measureOf({ x0: 0, y0: 818, x1: 300, y1: 845 }, [])
+  assert.deepEqual(cut.bbox, { x0: 0, y0: 818, x1: 299, y1: 844 })
+  // Residue that touches the footprint (it is within the growth of the caption) is the only residue that can count, and only by the growth.
+  const grown = MP4_PIXEL_CRITIC_POLICY.ink.attribution.footprintGrowthPixels
+  const near = measureOf({ x0: 0, y0: 818, x1: 300, y1: 845 })
+  assert.deepEqual(near.bbox, { x0: 0, y0: 818 - grown, x1: 299, y1: 844 + grown })
+  assert.equal(cut.touchesCanvasEdge, true)
+  const cutVerdict = evaluate(facts(385, { caption: cut, inkDensity: 0.05 }))
+  assert.equal(cutVerdict.checks.canvasClipping.code, 'INK_CLIPPED_BY_CANVAS_IN_PIXELS')
+  assert.equal(cutVerdict.checks.safeArea.code, 'INK_OUTSIDE_SAFE_AREA_IN_PIXELS')
+  // Whole on the canvas but past the safe area (bottom band): no edge touch, so only the safe-area check fails.
+  const low = measureOf({ x0: 155, y0: 905, x1: 383, y1: 940 })
+  assert.deepEqual(low.bbox, { x0: 155, y0: 905, x1: 382, y1: 939 })
+  assert.equal(low.touchesCanvasEdge, false)
+  const lowVerdict = evaluate(facts(385, { caption: low, inkDensity: 0.05 }))
+  assert.equal(lowVerdict.checks.safeArea.code, 'INK_OUTSIDE_SAFE_AREA_IN_PIXELS')
+  assert.equal(lowVerdict.checks.canvasClipping.verdict, 'pass')
+  // Past the right edge too (cut by the right side).
+  const right = measureOf({ x0: 300, y0: 818, x1: 540, y1: 845 }, [])
+  assert.equal(right.touchesCanvasEdge, true)
+  assert.equal(evaluate(facts(385, { caption: right, inkDensity: 0.05 })).checks.canvasClipping.code, 'INK_CLIPPED_BY_CANVAS_IN_PIXELS')
+})
+
+test('W70 a caption over a face is still measured over the face and still blocks, residue or not', () => {
+  const width = CANVAS.width, height = CANVAS.height
+  const caption = { x0: 100, y0: 300, x1: 440, y1: 340 }
+  const face = { x0: 200, y0: 280, x1: 320, y1: 400 }
+  const { delivered, control } = encodes({ width, height, captionBlocks: [blockOf(caption)], residue: HAND_RESIDUE })
+  const footprint = overlayLayerFootprint(layerOf(width, height, [blockOf(caption)]), width, height)
+  const measured = measureInk(delivered, control, width, height, footprint, MP4_PIXEL_CRITIC_POLICY.ink, 'caption')
+  const overFace = countPackedMaskInRect(packMask(measured.mask), width, face)
+  assert.equal(overFace, (320 - 200) * (340 - 300), 'every caption pixel inside the face rectangle is counted')
+  const verdict = evaluate(facts(385, { caption: measured.facts, inkDensity: 0.05, protectedRegions: [region({ captionInkPixels: overFace })] }))
+  assert.equal(verdict.checks.captionFaceOverlap.verdict, 'fail')
+  assert.equal(verdict.checks.captionFaceOverlap.code, 'SUBTITLE_FACE_OVERLAP_IN_PIXELS')
+  assert.equal(verdict.checks.canvasClipping.verdict, 'pass', 'the residue strip is no part of this caption')
 })
 
 test('verdicts: a clean frame passes; each defect has its own code; unknown is never pass', () => {

@@ -28,7 +28,7 @@ export type DeliveredMp4Verification = Readonly<
 
 export async function verifyDeliveredMp4(input: Readonly<{
   critic: Mp4PixelCritic
-  renderer: Pick<EditorialProxyRenderer, 'render' | 'cleanup'>
+  renderer: Pick<EditorialProxyRenderer, 'render' | 'renderOverlayLayer' | 'cleanup'>
   renderRequest: Parameters<EditorialProxyRenderer['render']>[0]
   deliveredPath: string
   identity: Mp4ReportIdentity
@@ -45,6 +45,10 @@ export async function verifyDeliveredMp4(input: Readonly<{
   const control = async (kind: Mp4ControlKind): Promise<Readonly<{ path: string }>> => {
     const operationId = `${input.controlOperationPrefix}-mp4-${kind}`
     created.push(operationId)
+    if (kind === 'captions-layer' || kind === 'cta-layer') {
+      const layer = await input.renderer.renderOverlayLayer({ ...input.renderRequest, operationId, overlay: kind === 'captions-layer' ? 'captions' : 'cta' })
+      return { path: layer.outputPath }
+    }
     const { ctaOverlays: _cta, ...withoutCta } = input.renderRequest
     const base = kind === 'captions-off' ? input.renderRequest : withoutCta
     const rendered = await input.renderer.render({

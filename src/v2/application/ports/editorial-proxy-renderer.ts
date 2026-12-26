@@ -119,5 +119,12 @@ export interface EditorialProxyRenderer {
     }>
     signal?: AbortSignal
   }): Promise<Readonly<EditorialProxyRenderResult>>
+  /**
+   * W70. One overlay of a render, alone: the captions or the CTA of this same render input burned (same ASS, same clock stage, same
+   * libass) onto a flat canvas of `MP4_PIXEL_CRITIC_POLICY.ink.attribution.layerBackgroundLevel`, with the frame count and the canvas of
+   * the full render. It carries no video, so it states where the overlay is drawn without the codec noise of any second encode of content.
+   * Input is the full render input of the delivered file; the files live under `input.operationId` and `cleanup` removes them.
+   */
+  renderOverlayLayer(input: Parameters<EditorialProxyRenderer['render']>[0] & Readonly<{ overlay: 'captions' | 'cta' }>): Promise<Readonly<{ outputPath: string; frameCount: number }>>
   cleanup(operationId: string): Promise<void>
 }

@@ -5,6 +5,7 @@ import { promisify } from 'node:util'
 
 import type { EditorialProxyRenderer } from '../../application/ports/editorial-proxy-renderer.ts'
 import { MAX_PARTIAL_RENDER_RANGES } from '../../application/ports/project-proxy-render-repository.ts'
+import { MP4_PIXEL_CRITIC_POLICY } from '../../domain/mp4-pixel-quality.ts'
 import { createCaptionProjection } from '../../domain/caption-canvas-projection.ts'
 import { assertClipRate, timelineSpanForRate } from '../../domain/clip-timing.ts'
 import { DomainError } from '../../domain/errors.ts'
@@ -957,6 +958,51 @@ export class FfmpegEditorialProxyRenderer implements EditorialProxyRenderer {
       subtitleAnchorPlan: input.placementPlan?.subtitleAnchorPlan ?? null,
     })
     return Object.freeze({ outputPath, sha256, byteSize: metadata.size, probe, renderElementMap, ffmpegBinarySha256: await calculateFileSha256(this.ffmpegPath) })
+  }
+
+  /**
+   * W70. One overlay of `render`, alone, on a flat canvas: the ASS file of the full render (same `buildAssSubtitles`, same cues, same
+   * anchor plan, same frame clock) passed through the same `settb/setpts=N` stage and the same libass, over a solid
+   * `layerBackgroundLevel` grey of the delivered canvas and frame count. There is no video in it, so there is no content for a second
+   * encode to disagree about: what differs from the grey is where the overlay is drawn (`overlayLayerFootprint`).
+   */
+  async renderOverlayLayer(input: Parameters<EditorialProxyRenderer['renderOverlayLayer']>[0]): Promise<Readonly<{ outputPath: string; frameCount: number }>> {
+    if (!Number.isFinite(input.fps) || input.fps <= 0 || input.clips.length < 1 || (input.overlay !== 'captions' && input.overlay !== 'cta')) {
+      throw new DomainError('INVALID_RENDER_INPUT', 'Editorial overlay layer input is invalid')
+    }
+    for (const clip of input.clips) assertClipTimeline(clip)
+    const frameCount = input.clips.reduce((total, clip) => total + clip.timelineOutFrame - clip.timelineInFrame, 0)
+    assertEditorialAssEmission({ ...input, durationFrames: frameCount })
+    assertRenderedSubtitleCuesAreReviewed(input, frameCount)
+    if (input.placementPlan) validateRenderPlacementPlan(input.placementPlan)
+    const dimensions = input.renderKind === 'final' && input.outputSpec
+      ? [input.outputSpec.width, input.outputSpec.height] as const
+      : FORMAT_DIMENSIONS[input.format]
+    if (!dimensions) throw new DomainError('INVALID_RENDER_INPUT', 'Editorial proxy format is not supported')
+    const [width, height] = dimensions
+    const outputFps = input.renderKind === 'final' && input.outputSpec ? input.outputSpec.fps : input.fps
+    const directory = this.directory(input.operationId)
+    await mkdir(directory, { recursive: true })
+    const subtitlePath = join(directory, `layer-${input.overlay}.ass`)
+    const outputPath = join(directory, `layer-${input.overlay}.mp4`)
+    await writeFile(subtitlePath, buildAssSubtitles({
+      width, height, fps: outputFps, durationFrames: frameCount,
+      cues: input.overlay === 'captions' ? input.subtitleCues ?? [] : [],
+      ...(input.overlay === 'cta' ? { ctaOverlays: input.ctaOverlays ?? [] } : {}),
+      anchorPlan: input.placementPlan?.subtitleAnchorPlan ?? null,
+    }), 'utf8')
+    await rm(outputPath, { force: true })
+    const clock = buildPreLibassClockStage({ inputLabel: 'flat', outputFps })
+    const level = MP4_PIXEL_CRITIC_POLICY.ink.attribution.layerBackgroundLevel.toString(16).padStart(2, '0')
+    const final = input.renderKind === 'final'
+    await execFileAsync(this.ffmpegPath, [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-f', 'lavfi', '-i', `color=c=0x${level}${level}${level}:s=${width}x${height}:r=${outputFps}`,
+      '-filter_complex', [`[0:v]format=yuv420p[flat]`, ...clock.filters, `[${clock.outputLabel}]subtitles=filename='${escapeSubtitleFilterPath(subtitlePath)}'[outv]`].join(';'),
+      '-map', '[outv]', '-frames:v', String(frameCount), '-r', String(outputFps), '-an',
+      '-c:v', 'libx264', '-preset', final ? 'medium' : 'veryfast', '-crf', final ? '18' : '23', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', outputPath,
+    ], { windowsHide: true, timeout: 30 * 60_000, maxBuffer: 2 * 1024 * 1024, signal: input.signal })
+    return Object.freeze({ outputPath, frameCount })
   }
 
   async cleanup(operationId: string): Promise<void> {

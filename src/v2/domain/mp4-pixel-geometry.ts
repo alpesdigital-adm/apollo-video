@@ -76,18 +76,47 @@ function retainSupportedCaptionComponents(mask: Uint8Array, points: readonly num
 }
 
 /**
+ * W70. Where an overlay is drawn, from the overlay alone: the pixels of its LAYER (the overlay burned by the same renderer onto a flat
+ * canvas of `layerBackgroundLevel`) that differ from that backdrop by more than `lumaThresholdLevels`, grown by `footprintGrowthPixels`
+ * in every direction (a square structuring element, clipped to the canvas, so growth never invents an edge touch). The layer holds no
+ * video, so no codec disagreement can appear in it.
+ */
+export function overlayLayerFootprint(layer: Uint8Array, width: number, height: number, policy = MP4_PIXEL_CRITIC_POLICY.ink): Uint8Array {
+  const { layerBackgroundLevel, footprintGrowthPixels: growth } = policy.attribution
+  const horizontal = new Uint8Array(width * height)
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const index = y * width + x
+      if (Math.abs(luma(layer, index * 3) - layerBackgroundLevel) <= policy.lumaThresholdLevels) continue
+      horizontal.fill(1, y * width + Math.max(0, x - growth), y * width + Math.min(width - 1, x + growth) + 1)
+    }
+  }
+  const footprint = new Uint8Array(width * height)
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (!horizontal[y * width + x]) continue
+      for (let row = Math.max(0, y - growth); row <= Math.min(height - 1, y + growth); row += 1) footprint[row * width + x] = 1
+    }
+  }
+  return footprint
+}
+
+/**
  * The ink of one overlay on one frame: pixels that moved by more than `lumaThresholdLevels` AND have at least
- * `minChangedNeighboursOfFour` of their four neighbours moved too. Captions also reject small detached components away from
+ * `minChangedNeighboursOfFour` of their four neighbours moved too AND lie in the overlay's footprint (`overlayLayerFootprint`; null
+ * when the overlay is not part of the render, which is no ink at all). Captions also reject small detached components away from
  * measured text rows. Fewer survivors than `minInkPixels` means the overlay is absent.
  */
-export function measureInk(delivered: Uint8Array, control: Uint8Array, width: number, height: number,
+export function measureInk(delivered: Uint8Array, control: Uint8Array, width: number, height: number, footprint: Uint8Array | null,
   policy = MP4_PIXEL_CRITIC_POLICY.ink, overlay: 'caption' | 'cta' = 'cta'): Readonly<{
   facts: InkFacts
   mask: Uint8Array | null
 }> {
   const changed = new Uint8Array(width * height)
-  for (let index = 0; index < width * height; index += 1) {
-    if (Math.abs(luma(delivered, index * 3) - luma(control, index * 3)) > policy.lumaThresholdLevels) changed[index] = 1
+  if (footprint) {
+    for (let index = 0; index < width * height; index += 1) {
+      if (footprint[index] && Math.abs(luma(delivered, index * 3) - luma(control, index * 3)) > policy.lumaThresholdLevels) changed[index] = 1
+    }
   }
   const mask = new Uint8Array(width * height)
   const points: number[] = []

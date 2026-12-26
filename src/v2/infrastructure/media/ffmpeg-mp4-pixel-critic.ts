@@ -13,7 +13,7 @@ import type {
 } from '../../application/ports/mp4-pixel-critic.ts'
 import { DomainError } from '../../domain/errors.ts'
 import {
-  countPackedMaskInRect, measureInk, measureSubject, packMask, pixelRectOf, rawLumaChangedPixels, registrationFacts, type RegistrationMeasurement,
+  countPackedMaskInRect, measureInk, measureSubject, overlayLayerFootprint, packMask, pixelRectOf, rawLumaChangedPixels, registrationFacts, type RegistrationMeasurement,
 } from '../../domain/mp4-pixel-geometry.ts'
 import {
   createMp4QualityReport, MP4_PIXEL_CRITIC_POLICY, planMp4SampleFrames, type InkFacts, type Mp4ArtifactIdentity, type Mp4ControlReceipt,
@@ -207,6 +207,9 @@ export class FfmpegMp4PixelCritic implements Mp4PixelCritic {
       const bare = overlays.captions || overlays.cta ? await control('overlays-off') : request.deliveredPath
       const noCaptions = overlays.captions && overlays.cta ? await control('captions-off') : overlays.captions ? bare : request.deliveredPath
       const noCta = overlays.captions && overlays.cta ? await control('cta-off') : overlays.cta ? bare : request.deliveredPath
+      // The overlays alone on a flat canvas (W70): where each is drawn, with no video in it. Ink must lie there.
+      const captionsLayer = overlays.captions ? await control('captions-layer') : null
+      const ctaLayer = overlays.cta ? await control('cta-layer') : null
       // ---- sampling plan ----
       const cutFrames = [...new Set(request.clips.map((clip) => clip.timelineInFrame).filter((frame) => frame > 0))]
       const samplingPolicy = this.options.sampling ?? { allFramesUpTo: policy.sampling.allFramesUpTo, strideFrames: policy.sampling.strideFrames }
@@ -217,15 +220,19 @@ export class FfmpegMp4PixelCritic implements Mp4PixelCritic {
       const cc = this.decoder(noCaptions, width, height, request.signal)
       const ca = this.decoder(noCta, width, height, request.signal)
       const cb = this.decoder(bare, width, height, request.signal)
-      decoders.push(delivered, cc, ca, cb)
+      const lc = captionsLayer ? this.decoder(captionsLayer, width, height, request.signal) : null
+      const lt = ctaLayer ? this.decoder(ctaLayer, width, height, request.signal) : null
+      decoders.push(delivered, cc, ca, cb, ...(lc ? [lc] : []), ...(lt ? [lt] : []))
       type Capture = { caption: InkFacts; cta: InkFacts; captionMask: Uint8Array | null; ctaMask: Uint8Array | null; png: string | null }
       const captures = new Map<number, Capture>()
       const frameLines: string[] = []
       const frameShas: string[] = []
       const noise: number[] = []
-      const capture = async (index: number, d: Buffer, ccFrame: Buffer, caFrame: Buffer, cbFrame: Buffer, keep: boolean): Promise<Capture> => {
-        const captionInk = measureInk(d, ccFrame, width, height, policy.ink, 'caption')
-        const ctaInk = measureInk(d, caFrame, width, height)
+      const capture = async (
+        index: number, d: Buffer, ccFrame: Buffer, caFrame: Buffer, cbFrame: Buffer, lcFrame: Buffer | null, ltFrame: Buffer | null, keep: boolean,
+      ): Promise<Capture> => {
+        const captionInk = measureInk(d, ccFrame, width, height, lcFrame ? overlayLayerFootprint(lcFrame, width, height, policy.ink) : null, policy.ink, 'caption')
+        const ctaInk = measureInk(d, caFrame, width, height, ltFrame ? overlayLayerFootprint(ltFrame, width, height, policy.ink) : null)
         let png: string | null = null
         if (keep) {
           png = join(work, `o-${String(index).padStart(6, '0')}.png`)
@@ -241,17 +248,20 @@ export class FfmpegMp4PixelCritic implements Mp4PixelCritic {
       }
       let decoded = 0
       for (let index = 0; ; index += 1) {
-        const [d, c1, c2, c3] = await Promise.all([delivered.frames.next(), cc.frames.next(), ca.frames.next(), cb.frames.next()])
+        const [d, c1, c2, c3, l1, l2] = await Promise.all([
+          delivered.frames.next(), cc.frames.next(), ca.frames.next(), cb.frames.next(),
+          lc ? lc.frames.next() : Promise.resolve(null), lt ? lt.frames.next() : Promise.resolve(null),
+        ])
         if (d.done) {
-          if (!c1.done || !c2.done || !c3.done) throw new DomainError('RENDER_OUTPUT_INVALID', 'A control has more frames than the delivered file')
+          if (!c1.done || !c2.done || !c3.done || (l1 && !l1.done) || (l2 && !l2.done)) throw new DomainError('RENDER_OUTPUT_INVALID', 'A control has more frames than the delivered file')
           break
         }
-        if (c1.done || c2.done || c3.done) throw new DomainError('RENDER_OUTPUT_INVALID', 'A control has fewer frames than the delivered file')
+        if (c1.done || c2.done || c3.done || l1?.done || l2?.done) throw new DomainError('RENDER_OUTPUT_INVALID', 'A control has fewer frames than the delivered file')
         decoded += 1
         const frameSha = createHash('sha256').update(d.value).digest('hex')
         frameShas.push(frameSha)
         frameLines.push(`${index}:${probe.ptsTicks[index] ?? 'none'}:${frameSha}`)
-        captures.set(index, await capture(index, d.value, c1.value, c2.value, c3.value, sampled.has(index)))
+        captures.set(index, await capture(index, d.value, c1.value, c2.value, c3.value, l1?.value ?? null, l2?.value ?? null, sampled.has(index)))
       }
       const stderrs = decoders.map((entry) => entry.stderr())
       const exits = await Promise.all(decoders.map((entry) => entry.closed))
@@ -267,13 +277,14 @@ export class FfmpegMp4PixelCritic implements Mp4PixelCritic {
           if (!passes.has(path)) passes.set(path, this.selectedFrames(path, extraSorted, width, height, join(work, `select-extra-${passes.size}.txt`), decoders, request.signal))
           return passes.get(path)!
         }
-        const streams = [request.deliveredPath, noCaptions, noCta, bare].map(passOf)
+        const wanted = [request.deliveredPath, noCaptions, noCta, bare, captionsLayer, ctaLayer]
+        const streams = wanted.filter((path): path is string => path !== null).map(passOf)
         for (const frame of extraSorted) {
           const stepped = await Promise.all([...passes.values()].map((pass) => pass.next()))
           const byPass = new Map([...passes.keys()].map((path, position) => [path, stepped[position]!] as const))
-          const [dd, c1, c2, c3] = [request.deliveredPath, noCaptions, noCta, bare].map((path) => byPass.get(path)!)
-          if (!dd || !c1 || !c2 || !c3 || dd.done || c1.done || c2.done || c3.done) throw new DomainError('RENDER_OUTPUT_INVALID', 'The MP4 critic could not decode every requested frame')
-          captures.set(frame, await capture(frame, dd.value, c1.value, c2.value, c3.value, true))
+          const [dd, c1, c2, c3, l1, l2] = wanted.map((path) => (path === null ? null : byPass.get(path)!))
+          if (!dd || !c1 || !c2 || !c3 || dd.done || c1.done || c2.done || c3.done || l1?.done || l2?.done) throw new DomainError('RENDER_OUTPUT_INVALID', 'The MP4 critic could not decode every requested frame')
+          captures.set(frame, await capture(frame, dd.value, c1.value, c2.value, c3.value, l1?.value ?? null, l2?.value ?? null, true))
           sampled.add(frame)
         }
         for (const pass of new Set(streams)) if (!(await pass.next()).done) throw new DomainError('RENDER_OUTPUT_INVALID', 'The MP4 critic decoded more frames than requested')

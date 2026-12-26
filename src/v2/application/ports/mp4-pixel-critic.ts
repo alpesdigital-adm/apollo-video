@@ -57,7 +57,11 @@ export interface PixelOracle {
   readonly models: ReadonlyArray<Readonly<{ id: PixelOracleModelId }>>
 }
 
-export type Mp4ControlKind = 'captions-off' | 'cta-off' | 'overlays-off'
+/**
+ * `*-off`: the SAME RenderInput without that overlay (a full encode of the video content). `*-layer`: that overlay alone, burned by the
+ * same renderer onto a flat canvas of the same size and frame count (W70): no video, so it says where the overlay is drawn and nothing else.
+ */
+export type Mp4ControlKind = 'captions-off' | 'cta-off' | 'overlays-off' | 'captions-layer' | 'cta-layer'
 
 /** A clip of the delivered timeline: where it plays in which source (the critic reads source frames to register the output). */
 export type Mp4CriticClip = Readonly<{
@@ -78,7 +82,7 @@ export type Mp4PixelCriticRequest = Readonly<{
   clips: readonly Mp4CriticClip[]
   /** Which overlays the RenderInput draws; a control is only rendered for an overlay that exists. Default: both. */
   overlays?: Readonly<{ captions: boolean; cta: boolean }>
-  /** Renders the SAME input without the named overlay (captions, CTA, or both) and returns where the MP4 is. */
+  /** Renders the SAME input without the named overlay (captions, CTA, or both), or the named overlay alone on a flat canvas, and returns where the MP4 is. */
   renderControl: (kind: Mp4ControlKind) => Promise<Readonly<{ path: string }>>
   signal?: AbortSignal
 }>
