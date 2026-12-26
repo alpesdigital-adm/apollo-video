@@ -1,0 +1,24 @@
+[Unit]
+Description=Apollo Video worker %i (production)
+After=apollo-web.service
+ConditionPathExists=/run/apollo/secrets.env
+
+[Service]
+Type=simple
+User=apollo
+Group=apollo
+WorkingDirectory=/opt/apollo/apollo-video
+EnvironmentFile=/opt/apollo/prod/runtime.env
+EnvironmentFile=/opt/apollo/prod/oracle.env
+EnvironmentFile=/run/apollo/secrets.env
+ExecStart=/usr/local/bin/node node_modules/tsx/dist/cli.mjs scripts/run-v2-%i-worker.mjs
+Restart=on-failure
+RestartSec=10
+# A SIGTERM'd worker hands its attempt back (docs/runbooks/OPERATIONS.md); give it the time to do so.
+TimeoutStopSec=45
+KillMode=control-group
+MemoryMax=4G
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

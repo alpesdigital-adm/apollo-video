@@ -16,7 +16,7 @@ export const stamp = () => new Date().toISOString().slice(11, 19)
 export const log = (...a) => console.log(`[${stamp()}]`, ...a)
 
 let cachedToken = null
-function brainCredential() {
+export function brainCredential() {
   if (process.env.BRAIN_API_TOKEN) return process.env.BRAIN_API_TOKEN
   const candidates = [process.env.BRAIN_MCP_CONFIG, join(homedir(), '.claude.json'), join(homedir(), '.claude', 'mcp-servers', 'brain', 'dist', 'brain-mcp', '.mcp.json')].filter(Boolean)
   const cache = join(homedir(), '.claude', 'plugins', 'cache')
