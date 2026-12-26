@@ -2,6 +2,7 @@ import { assertDomain } from './errors.ts'
 import { canvasBandSourceAreas, type BandSourceSegment, type CaptionProjection, type ProjectionClip } from './caption-canvas-projection.ts'
 import { evaluateFaceCaptionClearance, type CaptionAreaRange, type FaceClearanceState } from './face-caption-clearance.ts'
 import { sourceStreamForClearance, type FaceSourceEvidenceStream } from './face-source-evidence-stream.ts'
+import { landmarkStreamForClearance, type FaceLandmarkSourceStream } from './face-landmark-evidence.ts'
 import type { NormalizedBounds } from './output-spec.ts'
 
 /**
@@ -28,7 +29,7 @@ import type { NormalizedBounds } from './output-spec.ts'
  * detection overlaps in the sampled evidence - and is never a statement that no face is present.
  */
 export const BAND_EVALUATION_KINDS = Object.freeze([
-  'geometry-outside-foreground', 'face-clearance', 'observed-face-clearance', 'no-face-evidence', 'timeline-not-covered', 'projection-unavailable', 'clip-map-unprovable',
+  'geometry-outside-foreground', 'face-clearance', 'observed-face-clearance', 'landmark-face-clearance', 'no-face-evidence', 'timeline-not-covered', 'projection-unavailable', 'clip-map-unprovable',
 ] as const)
 export type BandEvaluationKind = (typeof BAND_EVALUATION_KINDS)[number]
 
@@ -54,7 +55,11 @@ export type BandFaceClearanceV1 = Readonly<{
 
 /** The evidence of one source, in source frames; `stream: null` says why none could be used (never silently absent). */
 export type FaceEvidenceForSource = Readonly<
-  | { sourceArtifactId: string; stream: FaceSourceEvidenceStream }
+  | {
+    sourceArtifactId: string; stream: FaceSourceEvidenceStream
+    /** W70. Landmark zones of the faces in `stream`, used only when the policy asks for `landmark-zones`. Absent = box-only. */
+    landmarks?: FaceLandmarkSourceStream | null
+  }
   | { sourceArtifactId: string; stream: null; unavailableReason: string }
 >
 
@@ -96,6 +101,8 @@ export function evaluateBandFaceClearance(input: Readonly<{
   band: Readonly<NormalizedBounds>
   window: Readonly<{ startFrame: number; endFrame: number }>
   allowObservedFaceClearance?: boolean
+  /** W70. Try the landmark zones when both box geometries are occupied. Needs landmark evidence for the source; else box-only. */
+  allowLandmarkFaceClearance?: boolean
 }>): BandFaceClearanceV1 {
   const streams = new Map(input.evidence.map((entry) => [entry.sourceArtifactId, entry]))
   assertDomain(streams.size === input.evidence.length, 'INVALID_ARGUMENT', 'Face evidence must be unique per source')
@@ -154,9 +161,17 @@ export function evaluateBandFaceClearance(input: Readonly<{
           ? evaluateFaceCaptionClearance({ ...clearanceInput, geometry: 'observed-box' })
           : null
         const useObserved = observed?.state === 'free-certified'
-        const clearance = useObserved ? observed : expanded
+        // W70. Inside a face box a caption is certified only over what the landmark zones leave free; this never relaxes an
+        // `unknown` answer (missing or untrusted detector evidence), only an `occupied` one, and only with landmarks for that frame.
+        const boxState = (observed ?? expanded).state
+        const landmark = input.allowLandmarkFaceClearance && !useObserved && boxState === 'occupied' && evidence.landmarks
+          ? evaluateFaceCaptionClearance({ ...clearanceInput, geometry: 'landmark-zones', landmarks: landmarkStreamForClearance(evidence.landmarks) })
+          : null
+        const useLandmark = landmark?.state === 'free-certified'
+        const clearance = useObserved ? observed : useLandmark ? landmark : expanded
         evaluations.push(Object.freeze({
-          kind: useObserved ? 'observed-face-clearance' as const : 'face-clearance' as const, sourceArtifactId, startFrame, endFrame, sourceRange,
+          kind: useObserved ? 'observed-face-clearance' as const : useLandmark ? 'landmark-face-clearance' as const : 'face-clearance' as const,
+          sourceArtifactId, startFrame, endFrame, sourceRange,
           state: clearance.state, clearanceHash: clearance.clearanceHash, reasons: clearance.reasons,
         }))
       }

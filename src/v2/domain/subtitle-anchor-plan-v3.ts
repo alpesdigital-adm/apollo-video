@@ -72,6 +72,8 @@ export type FaceClearanceEvidenceV1 = Readonly<{
     unavailableReason: string | null
     trustedEnvelopeHashes: readonly string[]
     untrusted: readonly Readonly<{ envelopeHash: string; startSourceFrame: number; endSourceFrame: number; reasons: readonly string[] }>[]
+    /** W70. Identity of the landmark stream the plan was allowed to read for this source; absent when there was none. */
+    landmarkStreamHash?: string
   }>[]
   evidenceHash: string
 }>
@@ -86,7 +88,7 @@ const SHA256 = /^[a-f0-9]{64}$/
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/
 const STATES = Object.freeze(['free-certified', 'occupied', 'unknown'] as const)
 
-function buildFaceClearanceEvidence(projection: Readonly<CaptionProjection> | null, evidence: readonly FaceEvidenceForSource[]): FaceClearanceEvidenceV1 {
+function buildFaceClearanceEvidence(projection: Readonly<CaptionProjection> | null, evidence: readonly FaceEvidenceForSource[], landmarksAllowed: boolean): FaceClearanceEvidenceV1 {
   const streams = Object.freeze(evidence.map((entry) => Object.freeze(entry.stream === null ? {
     sourceArtifactId: entry.sourceArtifactId, streamHash: null, sourceSha256: null, frameDomain: 'source' as const, sourceFps: null,
     unavailableReason: entry.unavailableReason, trustedEnvelopeHashes: Object.freeze([] as string[]),
@@ -102,6 +104,7 @@ function buildFaceClearanceEvidence(projection: Readonly<CaptionProjection> | nu
     untrusted: Object.freeze(entry.stream.untrusted.map((item) => Object.freeze({
       envelopeHash: item.envelopeHash, startSourceFrame: item.startSourceFrame, endSourceFrame: item.endSourceFrame, reasons: Object.freeze([...item.reasons]),
     }))),
+    ...(landmarksAllowed && entry.landmarks ? { landmarkStreamHash: entry.landmarks.streamHash } : {}),
   })).toSorted((left, right) => left.sourceArtifactId.localeCompare(right.sourceArtifactId)))
   const body = Object.freeze({
     schemaVersion: FACE_CLEARANCE_EVIDENCE_SCHEMA,
@@ -200,7 +203,7 @@ export function deriveCueDecisionV3(input: Readonly<{
     const assessment = assessments[anchor]
     if (assessment.face.state === 'unknown') anyUnknown = true
     if (assessment.face.state !== 'free-certified') continue
-    if (assessment.face.evaluations.some((evaluation) => evaluation.kind === 'observed-face-clearance')) {
+    if (assessment.face.evaluations.some((evaluation) => evaluation.kind === 'observed-face-clearance' || evaluation.kind === 'landmark-face-clearance')) {
       if (assessment.criticalBlockerIds.length === 0) observed.push(anchor)
       continue
     }
@@ -287,8 +290,11 @@ export function deriveCueDecisionV3(input: Readonly<{
     const assessment = assessments[anchor]
     const evidence = assessment.face.evaluations.flatMap((evaluation) =>
       evaluation.clearanceHash ? [`face-clearance:${evaluation.clearanceHash}`] : [])
+    const byLandmarks = assessment.face.evaluations.some((evaluation) => evaluation.kind === 'landmark-face-clearance')
     addIssue('SUBTITLE_ANCHOR_FALLBACK', 'warning',
-      `Cue ${cue.id} uses the ${anchor} band outside the observed face, within its expanded margin. The pixels still require independent verification.`,
+      byLandmarks
+        ? `Cue ${cue.id} uses the ${anchor} band inside the face box, clear of the observed eye, nose and mouth zone. The pixels still require independent verification.`
+        : `Cue ${cue.id} uses the ${anchor} band outside the observed face, within its expanded margin. The pixels still require independent verification.`,
       [...assessment.blockerIds, ...evidence])
   }
   const suppressed = anchor === null
@@ -357,6 +363,7 @@ export function createSubtitleAnchorPlanV3(input: Readonly<{
   assertDomain(
     Number.isSafeInteger(policy.minFramesBetweenChanges) && policy.minFramesBetweenChanges >= 0 &&
     (policy.faceMarginFallback === undefined || policy.faceMarginFallback === 'observed-box') &&
+    (policy.faceLandmarkClearance === undefined || policy.faceLandmarkClearance === 'landmark-zones') &&
     (policy.onNoSafeRegion === 'suppress-cue' || policy.onNoSafeRegion === 'omit-and-list' || policy.onNoSafeRegion === 'fail-closed'),
     'INVALID_RENDER_INPUT', 'Subtitle anchor policy is invalid',
   )
@@ -396,7 +403,8 @@ export function createSubtitleAnchorPlanV3(input: Readonly<{
       const hits = active.filter((blocker) => overlaps(band, blocker.bounds))
       const face = input.projection
         ? evaluateBandFaceClearance({ projection: input.projection, evidence: input.faceEvidence, band, window: stabilityWindow,
-            allowObservedFaceClearance: policy.faceMarginFallback === 'observed-box' })
+            allowObservedFaceClearance: policy.faceMarginFallback === 'observed-box',
+            allowLandmarkFaceClearance: policy.faceLandmarkClearance === 'landmark-zones' })
         : unprojectableBandClearance(stabilityWindow, input.projectionUnavailableReason ?? 'PROJECTION_UNAVAILABLE')
       return [anchor, Object.freeze({
         face,
@@ -428,7 +436,7 @@ export function createSubtitleAnchorPlanV3(input: Readonly<{
     )),
     policy,
     bands,
-    faceClearance: buildFaceClearanceEvidence(input.projection, input.faceEvidence),
+    faceClearance: buildFaceClearanceEvidence(input.projection, input.faceEvidence, policy.faceLandmarkClearance === 'landmark-zones'),
     ...(input.ocrEvidence ? { ocrEvidence: Object.freeze({ ...input.ocrEvidence }) } : {}),
     decisions: Object.freeze(decisions),
     issues: sortedIssues(decisions),
@@ -495,6 +503,7 @@ export function validateSubtitleAnchorPlanV3(plan: Readonly<SubtitleAnchorPlanV3
           stream.sourceFps.num > 0 && stream.sourceFps.den > 0 && stream.unavailableReason === null
         : stream.sourceSha256 === null && stream.sourceFps === null && typeof stream.unavailableReason === 'string' &&
           stream.unavailableReason.length > 0 && stream.trustedEnvelopeHashes.length === 0 && stream.untrusted.length === 0) &&
+      (stream.landmarkStreamHash === undefined || (available && SHA256.test(stream.landmarkStreamHash))) &&
       stream.trustedEnvelopeHashes.every((hash) => SHA256.test(hash)) &&
       stream.untrusted.every((item) => SHA256.test(item.envelopeHash) && Number.isSafeInteger(item.startSourceFrame) && Number.isSafeInteger(item.endSourceFrame)),
       'INVALID_RENDER_INPUT', 'Subtitle anchor face evidence stream identity is invalid',
@@ -507,6 +516,7 @@ export function validateSubtitleAnchorPlanV3(plan: Readonly<SubtitleAnchorPlanV3
   assertDomain(
     Number.isSafeInteger(policy.minFramesBetweenChanges) && policy.minFramesBetweenChanges >= 0 &&
     (policy.faceMarginFallback === undefined || policy.faceMarginFallback === 'observed-box') &&
+    (policy.faceLandmarkClearance === undefined || policy.faceLandmarkClearance === 'landmark-zones') &&
     (policy.onNoSafeRegion === 'suppress-cue' || policy.onNoSafeRegion === 'omit-and-list' || policy.onNoSafeRegion === 'fail-closed'),
     'INVALID_RENDER_INPUT', 'Subtitle anchor policy is invalid',
   )
@@ -541,13 +551,16 @@ export function validateSubtitleAnchorPlanV3(plan: Readonly<SubtitleAnchorPlanV3
       assertDomain(STATES.includes(face.state) && face.evaluations.length >= 1, 'INVALID_RENDER_INPUT', `Band ${anchor} of cue ${recorded.cueId} has no valid face clearance`)
       let cursor = window.startFrame
       for (const evaluation of face.evaluations) {
-        const isDetectorClearance = evaluation.kind === 'face-clearance' || evaluation.kind === 'observed-face-clearance'
+        const isDetectorClearance = evaluation.kind === 'face-clearance' || evaluation.kind === 'observed-face-clearance' ||
+          evaluation.kind === 'landmark-face-clearance'
         assertDomain(
           BAND_EVALUATION_KINDS.includes(evaluation.kind) && STATES.includes(evaluation.state) &&
           evaluation.startFrame === cursor && evaluation.endFrame > evaluation.startFrame &&
           (evaluation.clearanceHash === null || SHA256.test(evaluation.clearanceHash)) &&
           (isDetectorClearance || evaluation.clearanceHash === null) &&
           (evaluation.kind !== 'observed-face-clearance' || (policy.faceMarginFallback === 'observed-box' &&
+            evaluation.state === 'free-certified' && evaluation.clearanceHash !== null)) &&
+          (evaluation.kind !== 'landmark-face-clearance' || (policy.faceLandmarkClearance === 'landmark-zones' &&
             evaluation.state === 'free-certified' && evaluation.clearanceHash !== null)) &&
           (isDetectorClearance
             ? evaluation.sourceRange !== null && typeof evaluation.sourceRange === 'object' &&

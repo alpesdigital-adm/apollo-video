@@ -2358,10 +2358,16 @@
           "ref": "Apollo/w61-70-20261008/w70/nativa-apollo-w70-caption-d18a75/native-qa.json",
           "scope": "Decodificação integral, 2329 quadros a 30 fps, áudio idêntico à exportação de referência e 57 blocos renderizados sem omissões por formato. O crítico independente amostrou 540 quadros de cada MP4.",
           "role": "real-e2e"
+        },
+        {
+          "type": "repo",
+          "ref": "docs/quality/w70-face-landmark-results-v1.md",
+          "scope": "Evidência de landmarks (OMZ landmarks-regression-retail-0009 via OpenVINO) atrás de port e adapter: invariantes unitárias, crítico de pixels com veto de zona e medição pré-registrada em duas fotos CC BY do corpus de calibração (validade, determinismo, controles geométricos e crítico). Exatidão dos landmarks não medida (sem anotação humana). Capacidade desligada: nenhum MP4 muda.",
+          "role": "implementation"
         }
       ],
       "nextAction": "Revisar os MP4s nativos e registrar o aceite vinculado aos hashes. Integrar a correção e verificar a CI de main.",
-      "notes": "O teste roda na DigitalOcean isolada. A política prefere a faixa fora da margem facial e usa a caixa observada quando há espaço abaixo do rosto. Casos em que o texto inevitavelmente cruza a caixa facial ainda precisam de observações independentes de olhos e boca."
+      "notes": "O teste roda na DigitalOcean isolada. A política prefere a faixa fora da margem facial e usa a caixa observada quando há espaço abaixo do rosto. Casos em que o texto inevitavelmente cruza a caixa facial: a evidência de landmarks (olhos, nariz e boca) está implementada isoladamente na branch claude/w70-face-landmarks, desligada por padrão e fora de qualquer política de produção; foi medida só quanto à mecânica em duas fotos CC BY (N=2, sem anotação humana, exatidão não medida). Nenhum MP4 muda até haver decisão do proprietário, anotação humana e política nova."
     },
     {
       "id": "W51",

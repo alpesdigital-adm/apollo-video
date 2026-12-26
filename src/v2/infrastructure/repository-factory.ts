@@ -523,7 +523,9 @@ import { PrismaFaceSourceWindowRepository } from './prisma/face-source-window-re
 import { PrismaFaceSourceWindowRequestContextRepository } from './prisma/face-source-window-request-context-repository.ts'
 import { FfmpegCaptionPixelCritic } from './media/ffmpeg-caption-pixel-critic.ts'
 import { FfmpegMp4PixelCritic } from './media/ffmpeg-mp4-pixel-critic.ts'
+import { OpenvinoLandmarks0009Regressor } from './perception/openvino-landmarks0009-regressor.ts'
 import { OpenvinoPixelOracle } from './perception/openvino-pixel-oracle.ts'
+import type { FaceLandmarkRegressor } from '../application/ports/face-landmark-regressor.ts'
 import type { Mp4PixelCritic } from '../application/ports/mp4-pixel-critic.ts'
 import { mp4ExportAcknowledgementFromEnvironment, type Mp4ExportAcknowledgement } from '../domain/mp4-export-gate.ts'
 import { faceWorkerPinReasons, faceWorkerPlatformAccepted } from '../domain/face-producer-registry.ts'
@@ -3481,6 +3483,34 @@ export function optionalMp4PixelCritic(environment: NodeJS.ProcessEnv, artifactR
       ...(environment.FFMPEG_PATH?.trim() ? { ffmpegPath: environment.FFMPEG_PATH.trim() } : {}),
     }),
   }
+}
+
+const FACE_LANDMARK_VARIABLES = Object.freeze([
+  'APOLLO_V2_FACE_LANDMARKS_PYTHON', 'APOLLO_V2_FACE_LANDMARKS_PYTHON_SHA256', 'APOLLO_V2_FACE_LANDMARKS_MODULES', 'APOLLO_V2_FACE_LANDMARKS_MODEL_DIR',
+  'APOLLO_V2_FACE_LANDMARKS_BRIDGE', 'APOLLO_V2_FACE_LANDMARKS_BRIDGE_SHA256',
+] as const)
+
+/**
+ * W70. The pinned eyes/nose/mouth landmark regressor, or `null` when none of its variables is set. All of them or none: a deployment that names some
+ * of them and not all is misconfigured and fails closed. It is NOT consumed by any worker, route or critic yet (persistence of the landmark
+ * envelope, the producer worker and the pixel-critic composition are separate steps), so setting the variables changes no behaviour; the
+ * single construction site exists so the spawn audit (`ffmpeg-binary-resolution.test.mjs`) can verify the configured binary and its hashes.
+ */
+export function optionalFaceLandmarkRegressor(environment: NodeJS.ProcessEnv): FaceLandmarkRegressor | null {
+  if (FACE_LANDMARK_VARIABLES.every((name) => !environment[name]?.trim())) return null
+  const required = (key: string) => {
+    const value = environment[key]?.trim()
+    if (!value) throw new DomainError('PERSISTENCE_NOT_CONFIGURED', `${key} is required for the face landmark regressor (all of ${FACE_LANDMARK_VARIABLES.join(', ')} or none)`)
+    return value
+  }
+  return new OpenvinoLandmarks0009Regressor({
+    pythonExecutable: required('APOLLO_V2_FACE_LANDMARKS_PYTHON'),
+    pythonExecutableSha256: required('APOLLO_V2_FACE_LANDMARKS_PYTHON_SHA256'),
+    pythonModulePath: required('APOLLO_V2_FACE_LANDMARKS_MODULES'),
+    modelDirectory: required('APOLLO_V2_FACE_LANDMARKS_MODEL_DIR'),
+    bridgePath: required('APOLLO_V2_FACE_LANDMARKS_BRIDGE'),
+    bridgeSha256: required('APOLLO_V2_FACE_LANDMARKS_BRIDGE_SHA256'),
+  })
 }
 
 /**

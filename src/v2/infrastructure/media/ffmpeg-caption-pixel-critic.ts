@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 
-import type { CaptionPixelCritic, CaptionPixelVerification, PixelFaceVetoDetector } from '../../application/ports/caption-pixel-critic.ts'
+import type { CaptionPixelCritic, CaptionPixelVerification, PixelFaceLandmarkVeto, PixelFaceVetoDetector } from '../../application/ports/caption-pixel-critic.ts'
 import { captionSampleFrames, evaluateCaptionPixels, type CaptionFootprintSample } from '../../domain/caption-pixel-verdict.ts'
 import { DomainError } from '../../domain/errors.ts'
 import type { RenderPlacementPlan } from '../../domain/render-placement-plan.ts'
@@ -60,10 +60,12 @@ export function captionFootprintOf(
 export class FfmpegCaptionPixelCritic implements CaptionPixelCritic {
   private readonly ffmpegPath: string
   private readonly faceVeto: PixelFaceVetoDetector | undefined
+  private readonly landmarkVeto: PixelFaceLandmarkVeto | undefined
 
-  constructor(options: Readonly<{ ffmpegPath?: string; faceVeto?: PixelFaceVetoDetector }> = {}) {
+  constructor(options: Readonly<{ ffmpegPath?: string; faceVeto?: PixelFaceVetoDetector; landmarkVeto?: PixelFaceLandmarkVeto }> = {}) {
     this.ffmpegPath = resolveFfmpegBinary(options.ffmpegPath)
     this.faceVeto = options.faceVeto
+    this.landmarkVeto = options.landmarkVeto
   }
 
   private async decode(path: string, frames: readonly number[], width: number, height: number, signal?: AbortSignal): Promise<readonly Uint8Array[]> {
@@ -88,6 +90,7 @@ export class FfmpegCaptionPixelCritic implements CaptionPixelCritic {
     const { plan } = request
     const frames = captionSampleFrames(plan)
     const faceVeto: 'ran' | 'unavailable' = this.faceVeto ? 'ran' : 'unavailable'
+    const landmarkVeto: 'ran' | 'unavailable' = this.landmarkVeto ? 'ran' : 'unavailable'
     try {
       const control = await request.renderControl()
       const { width, height } = plan.canvas
@@ -107,14 +110,18 @@ export class FfmpegCaptionPixelCritic implements CaptionPixelCritic {
           const measured = captionFootprintOf(delivered[index]!, controlFrames[index]!, width, height)
           const faceBoxes = this.faceVeto && placedFrames.has(frame)
             ? await this.faceVeto.detect({ width, height, rgb: controlFrames[index]! }) : undefined
-          samples.push(Object.freeze({ frame, footprint: measured.footprint, changedPixels: measured.changedPixels, ...(faceBoxes ? { faceBoxes } : {}) }))
+          // A landmark veto that throws is not a pass: the whole measurement fails and a FINAL does not burn the caption.
+          const featureZones = this.landmarkVeto && placedFrames.has(frame)
+            ? await this.landmarkVeto.detectZones({ width, height, rgb: controlFrames[index]! }) : undefined
+          samples.push(Object.freeze({ frame, footprint: measured.footprint, changedPixels: measured.changedPixels,
+            ...(faceBoxes ? { faceBoxes } : {}), ...(featureZones ? { featureZones } : {}) }))
         }
       }
-      return Object.freeze({ issues: evaluateCaptionPixels({ plan, samples, faceVeto }), samples: Object.freeze(samples), measurement: 'completed' as const })
+      return Object.freeze({ issues: evaluateCaptionPixels({ plan, samples, faceVeto }), samples: Object.freeze(samples), measurement: 'completed' as const, landmarkVeto })
     } catch (error) {
       if (request.signal?.aborted) throw error
       // A critic that was wired and could not measure leaves the proxy waiting for a person; it does not fail the render.
-      return Object.freeze({ issues: evaluateCaptionPixels({ plan, samples: [], faceVeto, measurementFailed: true }), samples: Object.freeze([]), measurement: 'failed' as const })
+      return Object.freeze({ issues: evaluateCaptionPixels({ plan, samples: [], faceVeto, measurementFailed: true }), samples: Object.freeze([]), measurement: 'failed' as const, landmarkVeto: 'unavailable' as const })
     }
   }
 }

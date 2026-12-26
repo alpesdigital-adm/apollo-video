@@ -29,6 +29,8 @@ export type CaptionFootprintSample = Readonly<{
   changedPixels: number
   /** Faces a veto detector found on the caption-free control frame, normalized to the canvas. Absent when it did not run. */
   faceBoxes?: readonly Readonly<NormalizedBounds>[]
+  /** W70. Eye, nose and mouth zones a landmark veto found on the caption-free control frame, normalized to the canvas. */
+  featureZones?: readonly Readonly<NormalizedBounds>[]
 }>
 
 export type CaptionPixelIssueV1 = Readonly<{
@@ -123,6 +125,15 @@ export function evaluateCaptionPixels(input: Readonly<{
             message: `The caption of cue ${governing.cueId} at frame ${sample.frame} covers the drawn placement ${placement.elementId}.`,
           })
         }
+      }
+    }
+    for (const zone of sample.featureZones ?? []) {
+      if (overlapsClosed(sample.footprint, zone)) {
+        add({
+          code: 'SUBTITLE_FACE_OVERLAP_IN_PIXELS', severity: 'hard', cueId: governing.cueId, evidenceRange: frameRange,
+          elementIds: [`subtitle:${governing.cueId}`], evidenceIds: [`subtitle-anchor-plan:${anchor.anchorPlanHash}`],
+          message: `The eyes, nose or mouth zone found on the caption-free frame ${sample.frame} lies under the caption of cue ${governing.cueId}.`,
+        })
       }
     }
     for (const face of sample.faceBoxes ?? []) {

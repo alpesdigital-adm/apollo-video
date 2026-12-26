@@ -14,6 +14,17 @@ export interface PixelFaceVetoDetector {
   detect(frame: Readonly<{ width: number; height: number; rgb: Uint8Array }>): Promise<readonly Readonly<NormalizedBounds>[]>
 }
 
+/**
+ * W70. A protected-zone veto for the caption critic: on a caption-free frame of the delivered render it returns where the eyes, nose
+ * and mouth of the faces it finds are (one rectangle per face, normalized to the canvas, margin included). Like the face veto it can
+ * only veto: a frame with no zone certifies nothing. The faces it uses must come from a source the clearance was not decided on,
+ * or the check is not a second opinion; the port does not know, so the adapter says in its `id` what it composes.
+ */
+export interface PixelFaceLandmarkVeto {
+  readonly id: string
+  detectZones(frame: Readonly<{ width: number; height: number; rgb: Uint8Array }>): Promise<readonly Readonly<NormalizedBounds>[]>
+}
+
 export interface CaptionPixelVerification {
   issues: readonly Readonly<CaptionPixelIssueV1>[]
   samples: readonly Readonly<CaptionFootprintSample>[]
@@ -23,6 +34,8 @@ export interface CaptionPixelVerification {
    * was not confirmed in pixels (W65b).
    */
   measurement: 'completed' | 'failed'
+  /** W70. `ran`: every placed cue was checked against landmark zones. Absent or `unavailable`: no landmark veto was wired. */
+  landmarkVeto?: 'ran' | 'unavailable'
 }
 
 /**
