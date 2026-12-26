@@ -108,7 +108,7 @@ for (const [format, variants] of [['9:16', ['clean', 'caption', 'crop', 'cta', '
       assert.equal(report.artifact.sha256, delivered.sha256)
       assert.equal(report.sampling.strategy, 'all-frames')
       assert.equal(report.samples.length, TIMELINE.durationFrames)
-      assert.deepEqual(report.controls.map((control) => control.kind), ['captions-off', 'cta-off', 'overlays-off'])
+      assert.deepEqual(report.controls.map((control) => control.kind), ['captions-off', 'cta-off', 'overlays-off', 'captions-layer', 'cta-layer'])
       assert.ok(report.samples.every((sample) => /^[a-f0-9]{16}:f\d+:t\d+:[a-f0-9]{16}$/.test(sample.sampleId)))
       // the planner put the caption where the spec said it would (the label of the seeded defect rests on it)
       assert.equal(planned.decision.disposition, 'placed')
