@@ -1,0 +1,28 @@
+{
+  "region": "ric1",
+  "size": "g5-4vcpu-16gb-80gb",
+  "image": "ubuntu-24-04-x64",
+  "domain": "apollo.alpesd.com.br",
+  "tag": "apollo-prod",
+  "firewall": "apollo-prod-fw",
+  "snapshotPrefix": "apollo-prod-",
+  "sshKeyId": 60288938,
+  "volume": {
+    "name": "apollo-prod-data",
+    "sizeGb": 100,
+    "id": "3f8259b4-009a-11f2-81e6-3a99da28f7f2"
+  },
+  "reservedIp": {
+    "address": "201.79.65.73"
+  },
+  "firewallId": "c1a06698-20fb-48ee-920c-498d70f4942a",
+  "brainSecretsMemoryId": 4856,
+  "dnsRecordId": "94ac081cc4387d1a679f66c8ea6dbffb",
+  "workspace": {
+    "id": "workspace-alpes-apollo",
+    "slug": "alpes-apollo",
+    "name": "Alpes Apollo",
+    "clientId": "apollo-ui-prod",
+    "clientName": "Apollo UI producao"
+  }
+}
