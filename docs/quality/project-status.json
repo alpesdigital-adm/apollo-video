@@ -2304,18 +2304,18 @@
       ],
       "state": "pendente-validacao",
       "construction": "implemented",
-      "integration": "not-integrated",
+      "integration": "main",
       "validation": "real-e2e",
       "deployment": "pending",
       "acceptance": "pending",
       "blockers": [
         {
           "kind": "validation",
-          "text": "A reexportação nativa foi validada na branch codex/w70-native-caption-placement. A integração ao main e a verificação em CI seguem pendentes."
+          "text": "A reexportação nativa foi validada na rodada apollo-w70-caption-d18a75 (codex/w70-native-caption-placement, PR #108). O código está em main (e2dfd900, árvore bf219db8) e a CI na DigitalOcean passou 5/5 (277/277) nessa árvore (run 1798251326). Falta a jornada W70 fresca no SHA de main com comparação em pixels contra os MP4 aprovados (gates 4 e 7); a de 26/12/2026 parou antes do primeiro Diretor porque a credencial do Codex do snapshot expirou."
         },
         {
           "kind": "deployment",
-          "text": "Implantação atual na DigitalOcean é uma etapa posterior aos gates aplicáveis."
+          "text": "Implantação em apollo.alpesd.com.br (subir/desligar sob demanda, PR #116) ainda não feita: o primeiro deploy completo depende da jornada fresca idêntica em pixels. Em 26/12/2026 o ambiente foi atualizado para e2dfd900 e a jornada chegou ao Diretor, mas o interpretador (codex-cli) falhou com refresh token já usado; é preciso um login novo do Codex (codex login --device-auth, CODEX_HOME dedicado) feito pelo proprietário."
         },
         {
           "kind": "owner-acceptance",
@@ -2366,7 +2366,7 @@
           "role": "implementation"
         }
       ],
-      "nextAction": "Revisar os MP4s nativos e registrar o aceite vinculado aos hashes. Integrar a correção e verificar a CI de main.",
+      "nextAction": "O proprietário refaz o login do Codex (CODEX_HOME dedicado). Depois: jornada W70 fresca na DigitalOcean no SHA de main, crítico do Diretor persistido, comparação em pixels com os MP4 aprovados (SHA-256 ebe44e9a e ae92ca0b); se idêntica, primeiro deploy completo, smoke e desligar com dump verificado; só então registrar a evidência de implantação e o aceite.",
       "notes": "O teste roda na DigitalOcean isolada. A política prefere a faixa fora da margem facial e usa a caixa observada quando há espaço abaixo do rosto. Casos em que o texto inevitavelmente cruza a caixa facial: a evidência de landmarks (olhos, nariz e boca) está implementada isoladamente na branch claude/w70-face-landmarks, desligada por padrão e fora de qualquer política de produção; foi medida só quanto à mecânica em duas fotos CC BY (N=2, sem anotação humana, exatidão não medida). Nenhum MP4 muda até haver decisão do proprietário, anotação humana e política nova."
     },
     {
