@@ -28,7 +28,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 import {
   EXIT, JourneyError, decisionFileName, detectContainer, buildVariantBody, mentionsHead, parseArguments, parseDecision, parseOutputSpecFile,
-  parseRequests, sanitize, sha256Hex, substitute, substitutePath, usage,
+  faceWindowOperationIds, judgeReframePlan, obtainReadyReframePlan, parseRequests, sanitize, sha256Hex, substitute, substitutePath, usage,
 } from './w70-journey-lib.mjs'
 
 const REPOSITORY_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -511,23 +511,22 @@ async function runLocked(config, { secrets, logPath }) {
     for (const key of keys) {
       const variantId = state.variants[key].id
       const existing = await call({ path: `${projectPath()}/reframe-plans?variantId=${encodeURIComponent(variantId)}&projectVersionId=${encodeURIComponent(current.versionId)}`, allowError: true, label: `reframe-plan-read:${key}` })
-      // The read answers 200 with `plan: null` when nothing was planned for this Version and output.
-      const has = existing.ok && existing.data?.plan !== null && existing.data?.plan !== undefined
+      // The read answers 200 with `plan: null` when nothing was planned for this Version and output. A stored plan is reused only when it is `ready`.
+      const has = existing.ok && judgeReframePlan(existing.data).verdict === 'ready'
       let planned = has ? existing : null
-      // The plan follows the face: while the face evidence of the source is not sealed the answer is `plan: null` (FACE_PERCEPTION_UNAVAILABLE, with the
-      // windows it needs). The face worker produces them; the driver asks again until the plan exists or the operation timeout passes.
-      const deadline = Date.now() + config['operation-timeout-ms']
-      for (let attempt = 1; !planned || planned.data?.plan == null; attempt += 1) {
-        planned = await call({ method: 'POST', path: `${projectPath()}/reframe-plans`, key: keyFor('reframe', key, current.versionId, attempt), body: { baseVersionId: current.versionId, variantId }, expect: [200, 201], label: `reframe-plan:${key}#${attempt}` })
-        if (planned.data?.plan != null) break
-        if (Date.now() > deadline) {
-          throw new JourneyError('REFRAME_PLAN_UNAVAILABLE', `output ${key} fills the frame following the face and its reframe plan cannot be made: ${planned.data?.status}/${planned.data?.reasonCode}. The face worker (APOLLO_V2_FACE_PROFILE=openvino-face0204-v9-source) must seal the face windows of the source first`, { requiredFaceWindows: planned.data?.requiredFaceWindows })
-        }
-        if (attempt === 1) await log('reframe-plan-waiting', { key, status: planned.data?.status, reasonCode: planned.data?.reasonCode, windows: (planned.data?.requiredFaceWindows ?? []).flatMap((item) => item.windows).length })
-        await delay(Math.max(5_000, config['operation-poll-ms']))
+      // The plan follows the face. It is not asked for before the face operations the Director requested have ended (a plan made over the
+      // windows that exist by then is frozen partial: review-required/PERCEPTION_UNCERTAIN with a WINDOW_GAP), and it is taken only when `ready`:
+      // while the evidence is partial the driver asks again until the operation timeout passes, then stops with the reason.
+      if (!has) {
+        planned = await obtainReadyReframePlan({
+          key, faceOperationIds: state.faceOperationIds ?? [], timeoutMs: config['operation-timeout-ms'], pollMs: Math.max(5_000, config['operation-poll-ms']), sleep: delay,
+          waitFaceOperation: (id) => waitOperation(id, `face-window:${key}`),
+          requestPlan: (attempt) => call({ method: 'POST', path: `${projectPath()}/reframe-plans`, key: keyFor('reframe', key, current.versionId, attempt), body: { baseVersionId: current.versionId, variantId }, expect: [200, 201], label: `reframe-plan:${key}#${attempt}` }).then((response) => response.data),
+          log,
+        })
       }
-      state.reframePlans[key] = { versionId: current.versionId, variantId, reused: has }
-      await log('reframe-plan', { key, versionId: current.versionId, reused: has, status: planned.status })
+      state.reframePlans[key] = { versionId: current.versionId, variantId, reused: has, disposition: (has ? existing.data : planned)?.plan?.disposition, recordHash: (has ? existing.data : planned)?.plan?.recordHash }
+      await log('reframe-plan', { key, versionId: current.versionId, reused: has, status: (has ? existing.data : planned)?.status, recordHash: state.reframePlans[key].recordHash })
     }
     return keys
   }
@@ -554,6 +553,7 @@ async function runLocked(config, { secrets, logPath }) {
           decisionCount: (run?.decisions ?? []).length, assumptionCount: (run?.assumptions ?? []).length,
         }
         state.directorRuns.push(entry)
+        state.faceOperationIds = [...new Set([...(state.faceOperationIds ?? []), ...faceWindowOperationIds(report)])]
         await writeEvidence(join('director', `${label}-${run?.id}.json`), { entry, decisions: run?.decisions, assumptions: run?.assumptions, qualityReport: report, editPlan: run?.editPlan })
         await log('director-planned', { label, directorRunId: entry.id, qualityStatus: entry.qualityStatus, failedChecks: entry.hardChecks.filter((check) => !check.passed).map((check) => check.id).join(',') || 'none' })
         return entry
