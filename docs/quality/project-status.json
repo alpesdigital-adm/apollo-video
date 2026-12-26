@@ -2311,11 +2311,11 @@
       "blockers": [
         {
           "kind": "validation",
-          "text": "A reexportação nativa foi validada na rodada apollo-w70-caption-d18a75 (codex/w70-native-caption-placement, PR #108). O código está em main (e2dfd900, árvore bf219db8) e a CI na DigitalOcean passou 5/5 (277/277) nessa árvore (run 1798251326). Falta a jornada W70 fresca no SHA de main com comparação em pixels contra os MP4 aprovados (gates 4 e 7); a de 26/12/2026 parou antes do primeiro Diretor porque a credencial do Codex do snapshot expirou."
+          "text": "A reexportação nativa foi validada na rodada apollo-w70-caption-d18a75 (codex/w70-native-caption-placement, PR #108). O código está em main (e2dfd900, árvore bf219db8) e a CI na DigitalOcean passou 5/5 (277/277) nessa árvore (run 1798251326). A jornada W70 fresca de 26/12/2026 no SHA de main (DigitalOcean, master real, login novo do Codex) persistiu o crítico do Diretor (apollo-director-critic/v5, gate 4), mas a revisão de prévia do 9:16 ficou bloqueada por 2 motivos duros (INK_CLIPPED_BY_CANVAS_IN_PIXELS e INK_OUTSIDE_SAFE_AREA_IN_PIXELS, quadros 385-386) e 8 legendas foram omitidas por NO_SAFE_SUBTITLE_REGION; o 16:9 ficou em warning-ack-required. Nenhum MP4 final saiu, então a comparação em pixels contra os aprovados (gate 7) não foi possível; os MP4 aprovados tiveram 57 legendas por formato e nenhum bloqueio duro."
         },
         {
           "kind": "deployment",
-          "text": "Implantação em apollo.alpesd.com.br (subir/desligar sob demanda, PR #116) ainda não feita: o primeiro deploy completo depende da jornada fresca idêntica em pixels. Em 26/12/2026 o ambiente foi atualizado para e2dfd900 e a jornada chegou ao Diretor, mas o interpretador (codex-cli) falhou com refresh token já usado; é preciso um login novo do Codex (codex login --device-auth, CODEX_HOME dedicado) feito pelo proprietário."
+          "text": "Implantação em apollo.alpesd.com.br (subir/desligar sob demanda, PR #116) ainda não feita: o primeiro deploy completo depende da jornada fresca idêntica em pixels, e a de 26/12/2026 não produziu MP4 final (9:16 bloqueado na revisão de prévia). O proprietário revisa a divergência antes de qualquer deploy."
         },
         {
           "kind": "owner-acceptance",
@@ -2366,7 +2366,7 @@
           "role": "implementation"
         }
       ],
-      "nextAction": "O proprietário refaz o login do Codex (CODEX_HOME dedicado). Depois: jornada W70 fresca na DigitalOcean no SHA de main, crítico do Diretor persistido, comparação em pixels com os MP4 aprovados (SHA-256 ebe44e9a e ae92ca0b); se idêntica, primeiro deploy completo, smoke e desligar com dump verificado; só então registrar a evidência de implantação e o aceite.",
+      "nextAction": "O proprietário revisa a divergência da jornada de 26/12/2026 (9:16 bloqueado por tinta cortada pelo canvas e fora da área segura em 12,83 s, 8 legendas omitidas, contra 57 legendas sem bloqueio na rodada aprovada, cujo planejador nativo rodou fora do condutor). Decidida a correção, repetir a jornada fresca no SHA de main com comparação em pixels com os MP4 aprovados (SHA-256 ebe44e9a e ae92ca0b); se idêntica, primeiro deploy completo, smoke e desligar com dump verificado; só então registrar a evidência de implantação e o aceite.",
       "notes": "O teste roda na DigitalOcean isolada. A política prefere a faixa fora da margem facial e usa a caixa observada quando há espaço abaixo do rosto. Casos em que o texto inevitavelmente cruza a caixa facial: a evidência de landmarks (olhos, nariz e boca) está implementada isoladamente na branch claude/w70-face-landmarks, desligada por padrão e fora de qualquer política de produção; foi medida só quanto à mecânica em duas fotos CC BY (N=2, sem anotação humana, exatidão não medida). Nenhum MP4 muda até haver decisão do proprietário, anotação humana e política nova."
     },
     {
