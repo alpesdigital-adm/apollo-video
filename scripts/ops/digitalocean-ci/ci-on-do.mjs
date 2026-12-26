@@ -4,6 +4,9 @@
 //
 //   node ci-on-do.mjs <sha|branch> [--keep] [--jobs quality,perception,...] [--fail-fast] [--budget-min 240] [--timeout-factor 1]
 //                     [--snapshot <id>] [--region ric1] [--size g5-4vcpu-16gb-80gb] [--no-artifacts] [--out <dir>] [--dry-run]
+//                     [--deadline-min N] [--reap]
+//   --reap          destroys every droplet whose apollo-deadline-<epoch> tag already passed, then exits (run it first when the PC woke up).
+//   --deadline-min  minutes the droplet may live before it acts on its own (default: budget + 30 + 20); see lib/deadline-guard.mjs.
 //
 // Default output: C:/Users/leand/Documents/Apollo/ci-do/<sha>/ (override with --out or APOLLO_CI_DO_OUT).
 // Rules (AGENTS.md "Testes descartáveis na DigitalOcean"): one droplet at a time (aborts if another one tagged apollo-ci exists),
@@ -15,12 +18,15 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchDetached, pollDetached } from './lib/remote-run.mjs'
-import { DEFAULTS, api, log, sleep, myIp, ensureTagAndFirewall, findSnapshot, priceHourly, activeCiDroplets, createDroplet, waitActive, destroyDroplet, sshContext, waitSsh, resolveSha } from './lib/do.mjs'
+import { DEFAULTS, api, log, sleep, myIp, ensureTagAndFirewall, findSnapshot, priceHourly, activeCiDroplets, createDroplet, waitActive, destroyDroplet, sshContext, waitSsh, resolveSha, reaperToken, dropletsWithDeadlineTag, doToken } from './lib/do.mjs'
+import { GUARD_MARGIN_MIN, deadlineFromNow, deadlineTag, installGuard, keepAwake, reapExpired, verifyRestrictedToken } from './lib/deadline-guard.mjs'
 
 const argv = process.argv.slice(2)
-const positional = argv.filter((a, i) => !a.startsWith('--') && !(i > 0 && /^--(jobs|budget-min|timeout-factor|snapshot|region|size|out|destroy)$/.test(argv[i - 1])))
+const positional = argv.filter((a, i) => !a.startsWith('--') && !(i > 0 && /^--(jobs|budget-min|timeout-factor|snapshot|region|size|out|destroy|deadline-min)$/.test(argv[i - 1])))
 const opt = (n, d) => { const i = argv.indexOf(`--${n}`); return i >= 0 ? argv[i + 1] : d }
 const has = (n) => argv.includes(`--${n}`)
+const reapNow = () => reapExpired({ list: dropletsWithDeadlineTag, destroy: destroyDroplet, log })
+if (has('reap')) { const done = await reapNow(); log(`reaped ${done.length} expired droplet(s)`); process.exit(0) }
 if (has('destroy')) { const id = opt('destroy'); const r = await destroyDroplet(id); log(`droplet ${id} destroyed (404 confirmed in ${r.seconds.toFixed(0)}s)`); process.exit(0) }
 if (!positional[0] || has('help')) { console.error(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 14).map((l) => l.replace(/^\/\/ ?/, '')).join('\n')); process.exit(2) }
 
@@ -39,7 +45,10 @@ if (has('dry-run')) { console.log(JSON.stringify({ sha, outDir, region, size, sn
 fs.mkdirSync(outDir, { recursive: true })
 
 let exitCode = 3
+// The PC must not suspend while it owns a droplet (twice the notebook slept and the droplet ran 8-11 h); the droplet also has its own deadline.
+const awake = keepAwake(); log(`keep-awake: ${awake.mechanism}`)
 try {
+  const reaped = await reapNow(); if (reaped.length) log(`reaped ${reaped.length} droplet(s) left past their deadline by an earlier run`)
   const snapshot = await findSnapshot({ id: opt('snapshot') })
   const price = Number(await priceHourly(size)); timings.snapshot = { id: snapshot.id, name: snapshot.name, sizeGb: snapshot.size_gigabytes, regions: snapshot.regions }
   if (!snapshot.regions.includes(region)) throw new Error(`snapshot ${snapshot.name} exists only in ${snapshot.regions.join(',')}, not in ${region}`)
@@ -48,7 +57,8 @@ try {
 
   const name = `apollo-ci-${sha.slice(0, 7)}-${Date.now().toString(36)}`
   const tCreate = Date.now()
-  droplet = await createDroplet({ name, region, size, image: Number(snapshot.id), tag: DEFAULTS.tag })
+  const deadlineMin = Number(opt('deadline-min', String(budgetMin + 30 + GUARD_MARGIN_MIN))); const deadlineEpoch = deadlineFromNow(deadlineMin)
+  droplet = await createDroplet({ name, region, size, image: Number(snapshot.id), tag: DEFAULTS.tag, extraTags: [deadlineTag(deadlineEpoch)] })
   log(`droplet ${droplet.id} ${name} requested (${size}, ${region}, image ${snapshot.id} ${snapshot.name})`)
   const active = await waitActive(droplet.id)
   const d = active.droplet
@@ -56,6 +66,12 @@ try {
   ssh = sshContext(active.ip)
   timings.activeSec = (Date.now() - tCreate) / 1000
   timings.sshSec = await waitSsh(ssh); log(`droplet ${d.id} active at ${active.ip}, ssh ready (${timings.activeSec.toFixed(0)}s + ${timings.sshSec.toFixed(0)}s)`)
+
+  // Deadline ON the droplet: it powers itself off (and deletes itself when a restricted token exists) even if this PC is asleep.
+  const restricted = await reaperToken(); let selfDelete = ''
+  if (restricted) { const v = await verifyRestrictedToken(restricted, await doToken()); if (v.ok) selfDelete = restricted; else log(`reaper token not used: ${v.reason}`) }
+  const guard = installGuard(ssh, deadlineEpoch, { reaperToken: selfDelete }); timings.guard = { deadlineEpoch, calendar: guard.calendar, minutes: deadlineMin, selfDelete: guard.selfDelete }
+  log(`droplet deadline ${guard.calendar} (${deadlineMin} min): ${guard.selfDelete ? 'self-delete with the restricted token, then power off' : 'power off only (no restricted token; the apollo-deadline tag lets the next run reap it)'}`)
 
   // The scripts come from THIS checkout (the branch that versions the runner), not from the SHA under test.
   const prep = ssh.run('docker ps -aq | wc -l; test -x /opt/apollo/node/24/bin/node && echo node24-ok; id apollo >/dev/null && echo user-ok; df -h / | tail -1; nproc; free -m | sed -n 2p')
@@ -103,6 +119,7 @@ try {
     timings.droplet = { id: droplet.id, hoursAlive: +hours.toFixed(3), priceHourlyUsd: price, costUsd: +(hours * price).toFixed(3) }
     log(`droplet lifetime ${(hours * 60).toFixed(0)} min x US$ ${price}/h = US$ ${timings.droplet.costUsd}`)
   }
+  awake.release()
   timings.finishedAt = new Date().toISOString(); timings.sha = sha
   fs.writeFileSync(path.join(outDir, 'ci-on-do.json'), JSON.stringify(timings, null, 2))
 }
