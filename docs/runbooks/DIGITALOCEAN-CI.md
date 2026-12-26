@@ -11,7 +11,7 @@ node scripts/ops/digitalocean-ci/ci-on-do.mjs <sha|branch>
 
 - Cria o droplet `g5-4vcpu-16gb-80gb` (4 vCPU dedicadas, US$ 0,18762/h, tabela da API) em `ric1` a partir do snapshot `apollo-ci-runner-*` mais recente, com a tag `apollo-ci` e firewall `apollo-ci-fw` (SSH só do IP atual).
 - Espera o SSH (cerca de 80–90 s), sobe o executor, roda `run-ci.sh <sha>` como usuário `apollo`, acompanha por consultas SSH de 30 s, baixa resumo e logs para `C:/Users/leand/Documents/Apollo/ci-do/<sha>/` e destrói o droplet (confere 404 por GET).
-- Opções: `--keep` (não destrói), `--jobs quality,perception,dashboard-runtime,library,local-infrastructure`, `--fail-fast`, `--budget-min 240`, `--timeout-factor 1`, `--snapshot <id>`, `--region`, `--size`, `--artifacts`, `--out <dir>`, `--dry-run`, `--destroy <id>`.
+- Opções: `--keep` (não destrói), `--jobs quality,perception,dashboard-runtime,library,local-infrastructure`, `--fail-fast`, `--budget-min 240`, `--timeout-factor 1`, `--snapshot <id>`, `--region`, `--size`, `--no-artifacts`, `--out <dir>`, `--dry-run`, `--destroy <id>`.
 - Se os logs não voltarem (download falhou 3 vezes ou sem `summary.json`), o droplet é **mantido** e o id impresso: baixe à mão e destrua com `node ci-on-do.mjs --destroy <id>`.
 - Regra de operação (AGENTS.md): um droplet `apollo-ci` por vez; o script aborta se já houver outro com a tag.
 
@@ -29,7 +29,7 @@ O token nunca vai para arquivo, log, commit nem droplet. `lib/do.mjs` usa `DIGIT
 
 - Expressões suportadas: `github.{sha,run_id,run_attempt,workflow,ref}`, `runner.temp`, `env.X`, `if` com `always()`, `!cancelled()`, `success()`, `failure()`, `steps.<id>.conclusion|outcome`, `==`, `!=`, `&&`, `||`.
 - Arquivos de comando: `$GITHUB_ENV` (inclusive heredoc), `$GITHUB_PATH`, `$GITHUB_OUTPUT`, `$GITHUB_STEP_SUMMARY`.
-- Actions emuladas: `actions/checkout` (fetch raso novo do SHA, repositório público, sem credencial), `actions/setup-node` (escolhe `/opt/apollo/node/22` ou `/24`), `actions/upload-artifact` (copia para `<out>/artifacts`).
+- Actions emuladas: `actions/checkout` (fetch raso novo do SHA, repositório público, sem credencial), `actions/setup-node` (escolhe `/opt/apollo/node/22` ou `/24`), `actions/upload-artifact` (copia para `<out>/artifacts`, que **volta por padrão**; `--no-artifacts` não baixa).
 - Serviços do job (`pgvector/pgvector:0.8.5-pg16-trixie`) sobem por `docker run` em 127.0.0.1.
 - Por padrão todos os passos rodam mesmo após uma falha (como o GitHub com `continue-on-error` no resumo do job); `--fail-fast` interrompe no primeiro.
 - Orçamento: timeouts de cada job do workflow (quality 60 min, compose 50, demais 25) × `--timeout-factor`, e `--budget-min` para o total. Limpeza em `finally` (processos 0, containers 0, portas livres, backends Postgres 0; registrados em `summary.json`).
@@ -65,7 +65,7 @@ Itens que só apareceram executando e foram corrigidos no ambiente, não no cód
 ## O que não é reproduzido
 
 - A imagem Azure do runner do GitHub é trocada por Ubuntu 24.04 mais instalações fixadas. Versões do que o GitHub atualiza sozinho (Chrome estável) são as do dia do snapshot.
-- Armazenamento de artefatos do GitHub: `upload-artifact` copia para disco local.
+- Armazenamento de artefatos do GitHub: `upload-artifact` copia para disco local e o `ci-on-do.mjs` baixa por padrão (cerca de 5 MB só no `perception`). Sem isso, o relatório interno de um passo que falhou se perde com o droplet destruído (26/12: `perception` passo 16 saiu com código 1 e a causa não pôde ser lida).
 - Grupos de concorrência e refs de merge de `pull_request` não existem; roda-se o SHA exato.
 - `prisma-phase-probe.yml` (só em PR) fica fora.
 - Modelos OMZ do OpenVINO ficam fora (o CI do GitHub não os usa).

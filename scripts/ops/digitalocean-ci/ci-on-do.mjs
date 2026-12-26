@@ -3,7 +3,7 @@
 // summary and logs back, and destroys the droplet (confirmed by GET 404). From the owner's machine (Windows or Linux), no CI minutes of GitHub.
 //
 //   node ci-on-do.mjs <sha|branch> [--keep] [--jobs quality,perception,...] [--fail-fast] [--budget-min 240] [--timeout-factor 1]
-//                     [--snapshot <id>] [--region ric1] [--size g5-4vcpu-16gb-80gb] [--artifacts] [--out <dir>] [--dry-run]
+//                     [--snapshot <id>] [--region ric1] [--size g5-4vcpu-16gb-80gb] [--no-artifacts] [--out <dir>] [--dry-run]
 //
 // Default output: C:/Users/leand/Documents/Apollo/ci-do/<sha>/ (override with --out or APOLLO_CI_DO_OUT).
 // Rules (AGENTS.md "Testes descartáveis na DigitalOcean"): one droplet at a time (aborts if another one tagged apollo-ci exists),
@@ -74,8 +74,9 @@ try {
   timings.remoteExit = polled.exitCode
   timings.runSec = (Date.now() - tRun) / 1000
 
-  // Bring everything back (logs and summaries always; the artifacts, which can be large, only with --artifacts).
-  const exclude = has('artifacts') ? [] : ['./artifacts']
+  // Bring everything back: logs, summaries and the artifacts (the droplet is destroyed afterwards, so whatever is not
+  // downloaded here is lost; a failed step's internal receipts live only there). --no-artifacts skips them.
+  const exclude = has('no-artifacts') ? ['./artifacts'] : []
   fs.mkdirSync(outDir, { recursive: true })
   for (let attempt = 1; attempt <= 3; attempt++) {
     try { await ssh.download(remoteOut, outDir, { exclude }); break } catch (e) { log(`download problem (attempt ${attempt}/3): ${e.message}`); if (attempt === 3) keepBecauseNoLogs = true; else await sleep(5000) }
