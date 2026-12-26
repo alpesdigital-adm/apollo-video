@@ -43,6 +43,15 @@ export async function doToken() {
   }
   throw new Error(`no valid DigitalOcean token in the Brain (${problems.join('; ')})`)
 }
+/** Optional RESTRICTED token (droplet-delete scope only, created by the owner in the control panel) that the droplet may hold in tmpfs to delete itself at its deadline.
+ *  Sources: DIGITALOCEAN_REAPER_TOKEN, or the Brain memory id in BRAIN_DO_REAPER_MEMORY_ID. Returns '' when none is configured. */
+export async function reaperToken() {
+  if (process.env.DIGITALOCEAN_REAPER_TOKEN) return process.env.DIGITALOCEAN_REAPER_TOKEN
+  const id = process.env.BRAIN_DO_REAPER_MEMORY_ID; if (!id) return ''
+  const r = await fetch(`https://brain.alpesd.com.br/memory/${id}`, { headers: { Authorization: `Bearer ${brainCredential()}` } })
+  if (!r.ok) throw new Error(`Brain memory #${id} (reaper token): HTTP ${r.status}`)
+  return (await r.text()).match(/dop_v1_[0-9a-f]{64}/)?.[0] ?? ''
+}
 export async function api(method, path, body) {
   const token = await doToken()
   // A network error before any response ("fetch failed") is retried a few times: nothing reached the API, so a retry cannot duplicate an action.
@@ -85,10 +94,13 @@ export async function findSnapshot({ id, prefix = DEFAULTS.snapshotPrefix }) {
 }
 export async function priceHourly(size) { const sizes = must(await api('GET', '/v2/sizes?per_page=200'), 'list sizes').sizes; return sizes.find((s) => s.slug === size)?.price_hourly ?? null }
 export async function activeCiDroplets(tag = DEFAULTS.tag) { return (must(await api('GET', `/v2/droplets?tag_name=${tag}&per_page=200`), 'list droplets').droplets ?? []) }
-export async function createDroplet({ name, region, size, image, tag, sshKeyId = DEFAULTS.sshKeyId }) {
-  const d = must(await api('POST', '/v2/droplets', { name, region, size, image, ssh_keys: [sshKeyId], backups: false, ipv6: false, monitoring: true, tags: [tag] }), 'create droplet').droplet
+export async function createDroplet({ name, region, size, image, tag, extraTags = [], sshKeyId = DEFAULTS.sshKeyId }) {
+  for (const t of extraTags) { const r = await api('POST', '/v2/tags', { name: t }); if (!r.ok && r.status !== 422) must(r, `create tag ${t}`) }
+  const d = must(await api('POST', '/v2/droplets', { name, region, size, image, ssh_keys: [sshKeyId], backups: false, ipv6: false, monitoring: true, tags: [tag, ...extraTags] }), 'create droplet').droplet
   return d
 }
+/** Every droplet of the account that carries an apollo-deadline-<epoch> tag (the only ones the reaper may touch). */
+export async function dropletsWithDeadlineTag() { return (must(await api('GET', '/v2/droplets?per_page=200'), 'list droplets').droplets ?? []).filter((d) => (d.tags ?? []).some((t) => t.startsWith('apollo-deadline-'))) }
 export async function waitActive(id, { timeoutMs = 600_000 } = {}) {
   const t0 = Date.now()
   for (;;) {

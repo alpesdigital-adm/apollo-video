@@ -17,6 +17,18 @@ node scripts/ops/digitalocean-ci/ci-on-do.mjs <sha|branch>
 
 Saída em `<out>/`: `summary.json`, `jobs/<job>/summary.json` (status, duração, passos, primeira falha), `jobs/<job>/steps/NNN.log`, `monitor.jsonl` (CPU/memória/disco a cada 10 s), `run-ci.log`, `ci-on-do.json` (tempos e custo).
 
+## Prazo medido no droplet (autodestruição)
+
+O PC suspendeu duas vezes enquanto o script esperava e o droplet ficou 8–11 h ligado. O `finally` do script não roda com o PC dormindo, então o prazo agora também vive **no droplet** (`scripts/ops/digitalocean-ci/lib/deadline-guard.mjs`):
+
+1. **PC acordado:** `ci-on-do.mjs` e `droplet-guard.mjs keep-awake -- <comando>` seguram `SetThreadExecutionState(ES_CONTINUOUS|ES_SYSTEM_REQUIRED)` num PowerShell filho preso ao PID do script (no Linux, `systemd-inhibit`). Não vence fechar a tampa nem bateria crítica; por isso existe o item 2. Não usa `powercfg /requestsoverride` (exige administrador) e não deixa nada instalado no PC.
+2. **Timer systemd no droplet** (`apollo-deadline.timer`, `OnCalendar` absoluto em UTC, `Persistent=true`, `OnBootSec=3min`): no prazo, o droplet (a) apaga a si mesmo pela API se existir um **token restrito** e (b) sempre desliga (`systemctl poweroff`). **Desligar não para a cobrança** (a DigitalOcean cobra droplet desligado até destruí-lo); só a autoexclusão ou o item 3 param o dinheiro.
+3. **Etiqueta `apollo-deadline-<epoch>`** em cada droplet protegido. `ci-on-do.mjs` destrói, antes de começar, qualquer droplet com etiqueta vencida; `node ci-on-do.mjs --reap` ou `node droplet-guard.mjs reap` fazem só isso (mexem apenas em droplet que tenha essa etiqueta). Ao acordar o PC, rode `--reap` primeiro.
+
+Prazo padrão do `ci-on-do.mjs`: `--budget-min` + 30 + 20 min (`--deadline-min N` muda). Para droplets que o script não criou (jornada W70, build de snapshot): `node scripts/ops/digitalocean-ci/droplet-guard.mjs install --droplet <id> --deadline-min <N>` logo depois do SSH subir; `extend` empurra o prazo.
+
+**Token restrito (ação única do dono).** O token completo **nunca** vai para o droplet. A DigitalOcean só cria token no painel (a API não cria), então a autoexclusão depende do dono criar um token personalizado só com a permissão de apagar droplet e guardá-lo no Brain; aí `BRAIN_DO_REAPER_MEMORY_ID=<id>` (ou `DIGITALOCEAN_REAPER_TOKEN`) o entrega por stdin SSH à tmpfs `/run/apollo-reaper-token` (0400, some no reboot). O executor recusa um token que consiga ler `/v2/account` (escopo amplo), que seja igual ao completo ou que esteja revogado. Sem esse token o droplet só desliga e fica parado até o `--reap`.
+
 ## Token da DO
 
 O token nunca vai para arquivo, log, commit nem droplet. `lib/do.mjs` usa `DIGITALOCEAN_TOKEN` se existir; senão lê as memórias do Brain `3800` e `3407`, nessa ordem, validando cada uma por `GET /v2/account`.
@@ -88,7 +100,7 @@ Estado em 25/12/2026: as duas execuções completas mais recentes passaram 5/5 j
 
 ## Custo
 
-Preço da API: US$ 0,18762/h por droplet `g5-4vcpu-16gb-80gb`; cobrança por tempo de vida do droplet (do pedido à destruição). Uma execução completa leva 70–84 min de vida do droplet (cinco jobs somam 71–83 min de execução; criação até SSH ~90 s; destruição com confirmação 404 ~12 s): **US$ 0,22–0,26 por execução** (execuções sem `--keep`: US$ 0,228, 0,219, 0,262, 0,245 e 0,252; N=5, faixa 0,219–0,262). **Atenção com `--keep`:** a cobrança continua até a destruição; uma rodada com `--keep` ficou 10,9 h no ar (cerca de US$ 2,05) porque o PC que rodava o wrapper suspendeu e o droplet ficou ocioso depois de terminar. Prefira rodar sem `--keep`. O snapshot custa armazenamento (47,13 GB). Construção do snapshot: 3,594 h = US$ 0,674.
+Preço da API: US$ 0,18762/h por droplet `g5-4vcpu-16gb-80gb`; cobrança por tempo de vida do droplet (do pedido à destruição). Uma execução completa leva 70–84 min de vida do droplet (cinco jobs somam 71–83 min de execução; criação até SSH ~90 s; destruição com confirmação 404 ~12 s): **US$ 0,22–0,26 por execução** (execuções sem `--keep`: US$ 0,228, 0,219, 0,262, 0,245 e 0,252; N=5, faixa 0,219–0,262). **Atenção com `--keep`:** a cobrança continua até a destruição; uma rodada com `--keep` ficou 10,9 h no ar (cerca de US$ 2,05) porque o PC que rodava o wrapper suspendeu e o droplet ficou ocioso depois de terminar. Prefira rodar sem `--keep` (e veja "Prazo medido no droplet": o droplet agora desliga sozinho no prazo, mas a cobrança só para na destruição). O snapshot custa armazenamento (47,13 GB). Construção do snapshot: 3,594 h = US$ 0,674.
 
 ## Resultados medidos (24–25/12/2026, snapshot 261246404, 1 execução por SHA salvo onde dito)
 
