@@ -346,6 +346,77 @@ test('a restore never replaces a lock somebody else published meanwhile (link, n
   })
 })
 
+// The loser of a link(2) race must go back to waiting. EEXIST from link(2) means the entry existed at the
+// instant of the syscall; the holder may release before any follow-up lstat, so "EEXIST but now absent" is a
+// normal interleaving, never an error. (CI on 25/12/2026: EEXIST on admission.lock.reclaim killed `quality`.)
+const eexist = () => Object.assign(new Error('PRIVATE_EEXIST'), { code: 'EEXIST' })
+
+test('losing the link(2) race for the reclaim mutex (held at link time, released before the re-check) is a wait, not an error', async () => {
+  await withFixture(async (f) => {
+    f.plant(); const mutex = `${f.lock}.reclaim`; let raced = 0
+    f.io.link = (from, to) => { if (to === mutex && raced === 0) { raced += 1; throw eexist() } return linkSync(from, to) }
+    const lost = reclaimAdmissionLock(f.root, { io: f.io })
+    assert.equal(raced, 1); assert.equal(lost.reclaimed, false); assert.equal(lost.assessment.reason, 'reclaim-mutex-held')
+    assert.equal(existsSync(f.lock), true, 'The loser removed nothing'); assert.deepEqual(f.receipts(), [])
+    assert.deepEqual(strayNames(f), [], 'No staging file left behind')
+    const won = reclaimAdmissionLock(f.root, { io: f.io })
+    assert.equal(won.reclaimed, true, 'The next attempt reclaims normally'); assert.equal(f.receipts().length, 1)
+  })
+})
+
+test('losing the link(2) race for the lock itself (held at link time, released before the re-check) is retried inside the deadline', async () => {
+  await withFixture(async (f) => {
+    let raced = 0
+    f.io.link = (from, to) => { if (to === f.lock && raced < 3) { raced += 1; throw eexist() } return linkSync(from, to) }
+    assert.equal(await withAdmissionLock(f.root, () => 'ran', { deadlineAt: Date.now() + 2000, io: f.io }), 'ran')
+    assert.equal(raced, 3); assert.deepEqual(readdirSync(f.root), ['receipts'])
+  })
+})
+
+test('a link(2) failure other than EEXIST on a path that does not exist is still an error', async () => {
+  await withFixture(async (f) => {
+    f.io.link = () => { throw Object.assign(new Error('PRIVATE_EPERM'), { code: 'EPERM' }) }
+    await assert.rejects(withAdmissionLock(f.root, () => 'ran', { deadlineAt: Date.now() + 200, io: f.io }), { code: 'EPERM' })
+    assert.deepEqual(strayNames(f), [])
+  })
+})
+
+// An orphaned reclaim mutex has no mutex of its own: between a reclaimer's assessment and its removal another
+// reclaimer may already have removed it and a third may have published a LIVE one. Removal is bound to the
+// judged inode, and a live replacement is never taken, never failed on, never replaced.
+const plantOrphanMutex = (f) => {
+  const mutex = `${f.lock}.reclaim`
+  f.plant(); f.plant(f.doc(), mutex)
+  const live = f.doc({ pid: OWNER_PID + 1 }); f.procs.set(OWNER_PID + 1, statLine(OWNER_PID + 1, OWNER_STARTTIME))
+  // The replacement is created while the judged file still exists, so it cannot reuse its inode number.
+  const replaceWithLive = () => { const tmp = `${mutex}.swap`; writeFileSync(tmp, JSON.stringify(live)); renameSync(tmp, mutex) }
+  return { mutex, live, replaceWithLive }
+}
+
+test('an orphaned mutex replaced by a live one before the removal is left untouched: the reclaimer waits, no tombstone, no receipt', async () => {
+  await withFixture(async (f) => {
+    const { mutex, live, replaceWithLive } = plantOrphanMutex(f); let swapped = false
+    f.io.readFile = (path) => { const bytes = readFileSync(path); if (path === mutex && !swapped) { swapped = true; replaceWithLive() } return bytes }
+    const outcome = reclaimAdmissionLock(f.root, { io: f.io })
+    assert.equal(swapped, true); assert.equal(outcome.reclaimed, false); assert.equal(outcome.assessment.reason, 'reclaim-mutex-held')
+    assert.deepEqual(JSON.parse(readFileSync(mutex, 'utf8')), live, 'The live mutex is still there')
+    assert.deepEqual(f.receipts(), [], 'The inode check refused before any intent receipt')
+    assert.deepEqual(strayNames(f), [], 'No tombstone')
+    assert.equal(existsSync(f.lock), true, 'The stale lock was not touched without the mutex')
+  })
+})
+
+test('an orphaned mutex swapped for a live one inside the rename is put back without replacing anything and is not a failure', async () => {
+  await withFixture(async (f) => {
+    const { mutex, live, replaceWithLive } = plantOrphanMutex(f); let swapped = false
+    f.io.rename = (from, to) => { if (!swapped && from === mutex && /\.stale\./.test(to)) { swapped = true; replaceWithLive() } return renameSync(from, to) }
+    const outcome = reclaimAdmissionLock(f.root, { io: f.io })
+    assert.equal(swapped, true); assert.equal(outcome.reclaimed, false); assert.equal(outcome.assessment.reason, 'reclaim-mutex-held')
+    assert.deepEqual(JSON.parse(readFileSync(mutex, 'utf8')), live, 'The live mutex was restored')
+    assert.deepEqual(strayNames(f), [], 'No tombstone is left once it is back'); assert.equal(existsSync(f.lock), true)
+  })
+})
+
 // C: a private PID namespace the HOST supervisor proved empty.
 test('host reclaim: a lock owned inside a namespace proven empty is removed, with a receipt naming the proof', async () => {
   await withFixture(async (f) => {
@@ -742,5 +813,28 @@ writeFileSync(root + '/outcome-' + id + '.json', JSON.stringify({ reclaimed: out
       assert.equal(readdirSync(join(root, 'receipts')).length, round + 1, 'One receipt per round')
     }
     assert.equal(readdirSync(root).filter((name) => name.startsWith('admission.lock')).length, 0, 'No mutex, staging file or tombstone left')
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+// Pure contention, nothing stale: every process acquires and releases the lock over and over. Each failed
+// link(2) is an EEXIST that races with the holder's release; none of them may surface as an error.
+test('real processes: sustained contention on the admission lock never throws EEXIST and never overlaps critical sections', linux, async () => {
+  const code = `import { withAdmissionLock } from ${JSON.stringify(registryUrl.href)}
+import { appendFileSync } from 'node:fs'
+const [root, log, id, rounds] = process.argv.slice(1)
+for (let round = 0; round < Number(rounds); round += 1) {
+  await withAdmissionLock(root, async () => { appendFileSync(log, 'in ' + id + '\\n'); appendFileSync(log, 'out ' + id + '\\n') }, { deadlineAt: Date.now() + 20000 })
+}`
+  const root = realRoot()
+  try {
+    const log = join(root, 'order.log'), rounds = 60
+    const children = [0, 1, 2, 3].map((id) => spawn(process.execPath, ['--input-type=module', '-e', code, root, log, String(id), String(rounds)], { stdio: ['ignore', 'inherit', 'inherit'] }))
+    assert.deepEqual(await Promise.all(children.map(async (child) => (await once(child, 'exit'))[0])), [0, 0, 0, 0])
+    const lines = readFileSync(log, 'utf8').trim().split('\n'); assert.equal(lines.length, 4 * rounds * 2)
+    for (let index = 0; index < lines.length; index += 2) {
+      const [enter, id] = lines[index].split(' '); assert.equal(enter, 'in'); assert.equal(lines[index + 1], `out ${id}`)
+    }
+    assert.deepEqual(readdirSync(root).sort(), ['order.log', 'receipts'], 'No lock, mutex, staging file or tombstone left')
+    assert.deepEqual(readdirSync(join(root, 'receipts')), [], 'Nothing was stale, nothing was reclaimed')
   } finally { rmSync(root, { recursive: true, force: true }) }
 })

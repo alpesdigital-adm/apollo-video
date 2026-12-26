@@ -354,13 +354,18 @@ export function assessLockLeftover(path, parsed, ioOverride = {}, { namespacePro
 // fsynced to a private staging file, then link(2)ed to `path`. link never replaces
 // anything (EEXIST on any existing entry, including a legacy directory lock) and
 // the lock never exists half-written. Staging happens only while `path` is absent.
+// EEXIST from link(2) is the answer itself: `path` existed at the instant of the syscall (the staging
+// name is unique and already created), so somebody else holds it. It must not be re-checked with a
+// second lstat: the holder may release in between, and treating that as an error made the loser of a
+// race throw instead of going back to waiting. Only a different failure that coincides with an
+// existing entry is still read as "held"; anything else is a real error.
 function publishOwnedFile(path, ownerText, creator, io) {
   if (pathExists(path, io)) return false
   const staging = leftoverName(path, 'new', creator)
   try {
     io.writeOwner(staging, ownerText)
     try { io.link(staging, path); return true }
-    catch (error) { if (pathExists(path, io)) return false; throw error }
+    catch (error) { if (error?.code === 'EEXIST' || pathExists(path, io)) return false; throw error }
   } finally { try { io.unlink(staging) } catch { /* A leftover staging file stays attributable by name for cleanup. */ } }
 }
 
@@ -382,7 +387,20 @@ function releaseOwnedFile(path, ownerText, creator, io) {
 // Removal of one provably stale entry (the lock, or an orphaned reclaim mutex): intent receipt first
 // (no receipt, no removal), rename to a unique tombstone, re-verify the tombstone's bytes against the
 // assessed digest (a mismatch is put back with link, never rename), unlink, final receipt.
+//
+// The entry is identified by the inode that was judged (`assessment.lock`: dev + ino) as well as by its
+// bytes: before the rename the name must still point at that inode, and after it the tombstone must be
+// that inode with the assessed digest. An orphaned reclaim mutex has no serializing mutex of its own, so
+// by the time this reclaimer acts another one may already have removed it and a third may have published
+// a live replacement; that is a lost race, not a failure (`mutex` true): the replacement is put back
+// without replacing anything and the caller waits. The same mismatch on the LOCK, which is held under
+// the mutex and cannot legitimately change, is a protocol violation and still fails closed.
+const sameInode = (metadata, expected) => expected !== undefined && metadata.dev === expected.dev && metadata.ino === expected.ino
 function removeStaleEntry(root, target, assessment, holder, io) {
+  const mutex = basename(target) === 'admission.lock.reclaim'
+  const replaced = () => ({ reclaimed: false, assessment: { ...assessment, verdict: 'unproven', reason: 'reclaim-target-replaced' } })
+  try { if (!sameInode(io.lstat(target), assessment.lock)) return replaced() }
+  catch (error) { return { reclaimed: false, assessment: { ...assessment, verdict: 'unproven', reason: `reclaim-lstat-${error?.code ?? 'failed'}` } } }
   const tombstone = leftoverName(target, 'stale', holder), id = randomUUID()
   const receiptPath = join(root, 'receipts', `admission-lock-reclaim-${id}.json`)
   const record = { schemaVersion: LOCK_RECLAIM_SCHEMA, reclaimId: id, phase: 'intent', target: basename(target),
@@ -393,11 +411,12 @@ function removeStaleEntry(root, target, assessment, holder, io) {
   catch (error) { return { reclaimed: false, assessment: { ...assessment, verdict: 'unproven', reason: `reclaim-receipt-${error?.code ?? 'unavailable'}` } } }
   try { io.rename(target, tombstone) }
   catch (error) { return { reclaimed: false, assessment: { ...assessment, verdict: 'unproven', reason: `reclaim-rename-${error?.code ?? 'failed'}` } } }
-  let renamed = null
-  try { renamed = digest(Buffer.from(io.readFile(tombstone))) } catch { /* Treated as a mismatch below. */ }
-  if (renamed !== assessment.ownerDigest) {
+  let renamed = null, moved = false
+  try { renamed = digest(Buffer.from(io.readFile(tombstone))); moved = sameInode(io.lstat(tombstone), assessment.lock) } catch { /* Treated as a mismatch below. */ }
+  if (renamed !== assessment.ownerDigest || !moved) {
     // Not the entry that was judged: put it back WITHOUT replacing anything (link fails if a new one exists).
     try { io.link(tombstone, target); io.unlink(tombstone) } catch { /* The tombstone stays as evidence. */ }
+    if (mutex) return replaced()
     throw new Error('Admission lock changed during stale-lock reclaim; failing closed')
   }
   let removed = true
