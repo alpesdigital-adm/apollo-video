@@ -10,6 +10,7 @@ import {
   ASPECT_RATIOS, EXIT, JourneyError, buildVariantBody, decisionFileName, detectContainer, mentionsHead, parseArguments, parseDecision, parseOutputs,
   parseOutputSpecFile, parseRequests, sanitize, substitute, substitutePath, usage,
 } from '../../scripts/validation/w70-journey-lib.mjs'
+import * as journeyLib from '../../scripts/validation/w70-journey-lib.mjs'
 
 // The driver carries no editorial content, and neither does this suite: every string below is a placeholder.
 const REPOSITORY_ROOT = resolve(import.meta.dirname, '..', '..')
@@ -284,4 +285,76 @@ test('a journey holds the evidence directory: a second driver on it is refused',
     await writeFile(join(config.evidence, 'journey.lock'), JSON.stringify({ pid: process.pid, at: new Date().toISOString() }))
     await assert.rejects(runJourney(config), (error) => error.code === 'LOCKED')
   })
+})
+
+// ---- the reframe plan is accepted only when it is `ready`, after the face operations of the Director ended ----
+
+const planResult = (disposition, { codes = [], gaps = 0 } = {}) => ({
+  schemaVersion: 'reframe-plan-request-result/v3', status: disposition, reasonCode: null,
+  plan: { disposition, dispositionCodes: codes, issues: Array.from({ length: gaps }, () => ({ code: 'PERCEPTION_UNCERTAIN', reasonCode: 'WINDOW_GAP', severity: 'warning' })) },
+})
+const noPlan = { schemaVersion: 'reframe-plan-request-result/v3', status: 'review-required', reasonCode: 'FACE_PERCEPTION_UNAVAILABLE', plan: null }
+const partial = planResult('review-required', { codes: ['PERCEPTION_UNCERTAIN'], gaps: 1 })
+const ready = planResult('ready')
+
+function reframeHarness({ answers, endedAfter = 0, timeoutMs = 60_000 }) {
+  const events = []
+  let clock = 0
+  const requested = []
+  const options = {
+    key: '9:16', faceOperationIds: ['face-op-1', 'face-op-2'], timeoutMs, pollMs: 1000,
+    now: () => clock, sleep: async (ms) => { clock += ms; events.push('sleep') },
+    waitFaceOperation: async (id) => { clock += endedAfter; events.push(`ended:${id}`) },
+    requestPlan: async (attempt) => { events.push(`plan#${attempt}`); requested.push(attempt); return answers.length > 1 ? answers.shift() : answers[0] },
+    log: async (event) => { events.push(`log:${event}`) },
+  }
+  return { options, events, requested }
+}
+
+test('the face operations of the Director end before the first reframe plan is requested', async () => {
+  const { options, events } = reframeHarness({ answers: [ready] })
+  const result = await journeyLib.obtainReadyReframePlan(options)
+  assert.equal(result.plan.disposition, 'ready')
+  assert.deepEqual(events.filter((event) => !event.startsWith('log:')), ['ended:face-op-1', 'ended:face-op-2', 'plan#1'])
+})
+
+test('a partial plan (PERCEPTION_UNCERTAIN, WINDOW_GAP) is never accepted: the driver asks again until it is ready', async () => {
+  const { options, requested } = reframeHarness({ answers: [noPlan, partial, partial, ready] })
+  const result = await journeyLib.obtainReadyReframePlan(options)
+  assert.equal(result.plan.disposition, 'ready')
+  assert.deepEqual(requested, [1, 2, 3, 4])
+})
+
+test('a plan that stays partial past the deadline is an explicit error that names the gap, not an accepted plan', async () => {
+  const { options } = reframeHarness({ answers: [partial], timeoutMs: 5_000 })
+  await assert.rejects(journeyLib.obtainReadyReframePlan(options), (error) => error instanceof JourneyError && error.code === 'REFRAME_PLAN_PARTIAL' && /WINDOW_GAP/.test(error.message) && /9:16/.test(error.message))
+})
+
+test('a plan that waits for the face evidence and never gets it ends with the same explicit error', async () => {
+  const { options } = reframeHarness({ answers: [noPlan], timeoutMs: 5_000 })
+  await assert.rejects(journeyLib.obtainReadyReframePlan(options), (error) => error.code === 'REFRAME_PLAN_PARTIAL' && /FACE_PERCEPTION_UNAVAILABLE/.test(error.message))
+})
+
+test('a plan that is blocked or in review for another reason is refused at once, not awaited', async () => {
+  for (const answer of [planResult('blocked', { codes: ['TRACKING_LIMIT_EXCEEDED'] }), planResult('review-required', { codes: ['SOMETHING_ELSE'] })]) {
+    const { options, requested } = reframeHarness({ answers: [answer] })
+    await assert.rejects(journeyLib.obtainReadyReframePlan(options), (error) => error.code === 'REFRAME_PLAN_NOT_READY')
+    assert.deepEqual(requested, [1])
+  }
+})
+
+test('a face operation that did not succeed stops the journey before any plan is requested', async () => {
+  const { options, requested } = reframeHarness({ answers: [ready] })
+  options.waitFaceOperation = async () => { throw new JourneyError('OPERATION_FAILED', 'operation face-op-1 ended failed') }
+  await assert.rejects(journeyLib.obtainReadyReframePlan(options), (error) => error.code === 'OPERATION_FAILED')
+  assert.deepEqual(requested, [])
+})
+
+test('the face operations a Director run asked for are read from its perception evidence, once each', () => {
+  const report = { perceptionEvidence: { faceWindows: { entries: [
+    { state: 'satisfied', operationId: null }, { state: 'requested', operationId: 'op-a' }, { state: 'requested', operationId: 'op-b' }, { state: 'requested', operationId: 'op-a' }, { state: 'refused', operationId: null },
+  ] } } }
+  assert.deepEqual(journeyLib.faceWindowOperationIds(report), ['op-a', 'op-b'])
+  assert.deepEqual(journeyLib.faceWindowOperationIds({}), [])
+  assert.deepEqual(journeyLib.faceWindowOperationIds(undefined), [])
 })

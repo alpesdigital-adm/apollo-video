@@ -527,3 +527,55 @@ export function sanitize(value, secrets = []) {
   }
   return visit(value)
 }
+
+// --------------------------------------------------------------------------------------------------------------------
+// The reframe plan of an output that fills the frame following the face
+// --------------------------------------------------------------------------------------------------------------------
+
+/**
+ * The face-window operations a Director run asked for (director-face-window-requests/v1 in its perception evidence), each once. The plan of the
+ * crop is made from the windows those operations store: asking for it before they end freezes a plan over the windows that existed by then.
+ */
+export function faceWindowOperationIds(report) {
+  const entries = report?.perceptionEvidence?.faceWindows?.entries
+  if (!Array.isArray(entries)) return []
+  return [...new Set(entries.filter((entry) => isRecord(entry) && nonEmptyString(entry.operationId)).map((entry) => entry.operationId))]
+}
+
+/**
+ * What a reframe-plan answer allows. Only a plan that is `ready` is taken. The answers that say the face evidence is still partial (no plan yet,
+ * PERCEPTION_UNCERTAIN, a WINDOW_GAP) are awaited; any other disposition (blocked, or in review for another reason) is refused.
+ */
+export function judgeReframePlan(result) {
+  const plan = result?.plan
+  if (plan === null || plan === undefined) return { verdict: 'wait', reason: `no plan yet (${result?.status}/${result?.reasonCode ?? 'no-reason'})` }
+  const codes = Array.isArray(plan.dispositionCodes) ? plan.dispositionCodes : []
+  const gaps = (Array.isArray(plan.issues) ? plan.issues : []).filter((issue) => issue?.reasonCode === 'WINDOW_GAP').length
+  if (plan.disposition === 'ready' && gaps === 0 && !codes.includes('PERCEPTION_UNCERTAIN')) return { verdict: 'ready', reason: 'ready' }
+  if (codes.includes('PERCEPTION_UNCERTAIN') || gaps > 0) return { verdict: 'wait', reason: `partial face evidence (${plan.disposition}: ${codes.join(',') || 'no codes'}${gaps > 0 ? `, WINDOW_GAP x${gaps}` : ''})` }
+  return { verdict: 'refused', reason: `${plan.disposition}: ${codes.join(',') || 'no codes'}` }
+}
+
+/**
+ * Waits for the face operations to end, then asks for the plan until it is `ready`. A plan that is still partial when the deadline passes is an
+ * error that names why; it is never accepted. `requestPlan(attempt)` returns the reframe-plan answer; `waitFaceOperation(id)` rejects if the
+ * operation does not succeed.
+ */
+export async function obtainReadyReframePlan({ key, faceOperationIds = [], waitFaceOperation, requestPlan, timeoutMs, pollMs, now = Date.now, sleep, log = async () => {} }) {
+  for (const id of faceOperationIds) await waitFaceOperation(id)
+  if (faceOperationIds.length > 0) await log('reframe-face-operations-ended', { key, operations: faceOperationIds.length })
+  const deadline = now() + timeoutMs
+  for (let attempt = 1; ; attempt += 1) {
+    const result = await requestPlan(attempt)
+    const judged = judgeReframePlan(result)
+    if (judged.verdict === 'ready') return result
+    if (judged.verdict === 'refused') {
+      throw new JourneyError('REFRAME_PLAN_NOT_READY', `output ${key}: the reframe plan is ${judged.reason}; the journey does not take it`, { key, status: result?.status, plan: result?.plan?.disposition })
+    }
+    if (now() > deadline) {
+      throw new JourneyError('REFRAME_PLAN_PARTIAL', `output ${key}: the reframe plan is still not ready after ${timeoutMs} ms (${judged.reason}); the journey does not take a partial plan`, { key, status: result?.status, reasonCode: result?.reasonCode, plan: result?.plan?.disposition, attempts: attempt })
+    }
+    if (attempt === 1 || attempt % 6 === 0) await log('reframe-plan-waiting', { key, attempt, reason: judged.reason })
+    await sleep(pollMs)
+  }
+}
